@@ -5,14 +5,6 @@ import { join } from 'node:path';
 
 const PUB = new URL('../public', import.meta.url).pathname;
 
-// Sinh bản client của lib/jp.js (dịch nhãn chương Nhật → Việt) để server & client dùng chung 1 nguồn.
-{
-  const src = readFileSync(new URL('../lib/jp.js', import.meta.url), 'utf8')
-    .replace(/export function/g, 'function').replace(/export const/g, 'const');
-  writeFileSync(join(PUB, 'assets/rn-lang.js'),
-    '/* SINH TỰ ĐỘNG từ lib/jp.js bởi scripts/build.mjs — đừng sửa tay */\n(function(){\n' + src +
-    '\nwindow.RN_jpToVi=jpToVi;window.RN_hasJp=hasJapanese;window.RN_viChap=viChapterLabel;\n})();\n');
-}
 const hash = createHash('sha256');
 
 function walk(dir) {

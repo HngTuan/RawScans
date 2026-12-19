@@ -5,9 +5,6 @@ compatibility_date = "2026-11-01"
 [vars]
 # Thời gian cache trên Cloudflare Edge (giây).
 LATEST_TTL = "900"
-FEED_TTL = "120"
-CHAPTERS_TTL = "900"
-NEWS_TTL = "600"
 
 # (Tuỳ chọn) Bật mã đồng bộ ngắn 8 ký tự giữa các thiết bị:
 #   npx wrangler kv namespace create VB_SYNC

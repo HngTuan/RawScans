@@ -5,23 +5,22 @@
  *  - Tự động kích hoạt phiên bản mới (skipWaiting + clients.claim)
  *  - Periodic Background Sync ('vx-latest') để tự cập nhật chương mới nhất nền
  * ========================================================================== */
-const BUILD_VER = 'vx-37eea4c8b8';
+const BUILD_VER = 'vx-d8365bc4e4';
 const CACHE_SHELL = 'vx-shell-' + BUILD_VER;
 const CACHE_DATA = 'vx-data';
 
 const PRECACHE = [
   '/',
   '/index.html',
-  '/rawnews.html',
+  '/typeset.html',
   '/context.html',
   '/batch.html',
   '/styles.css',
   '/vb-extra.css',
   '/assets/vx-theme.css',
-  '/assets/rn-lang.js',
   '/assets/vx-shell.js',
-  '/assets/vx-rawnews.css',
-  '/assets/vx-rawnews.js',
+  '/assets/vx-typeset.css',
+  '/assets/vx-typeset.js',
   '/icon.png',
   '/manifest.webmanifest'
 ];
@@ -129,8 +128,8 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const cl of clients) {
-      if ('focus' in cl) { cl.navigate('/rawnews.html').catch(() => {}); return cl.focus(); }
+      if ('focus' in cl) { cl.navigate('/index.html').catch(() => {}); return cl.focus(); }
     }
-    if (self.clients.openWindow) return self.clients.openWindow('/rawnews.html');
+    if (self.clients.openWindow) return self.clients.openWindow('/index.html');
   })());
 });

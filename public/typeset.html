@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<script>try{var t=localStorage.getItem('vx_theme');if(!t){var c=JSON.parse(localStorage.getItem('visionbox_config_cache_v1')||'{}');t=c.theme||(c.darkMode===false?'light':'dark');if(t)localStorage.setItem('vx_theme',t)}if(t==='light')document.documentElement.classList.add('vx-light')}catch(e){}</script>
+<style>html{background:#14161c;color:#e8e6e1}html.vx-light{background:#f6f6f8;color:#16181d}</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14161c">
+  <title>VisionBox</title>
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Patrick+Hand&family=Baloo+2:wght@500;700;800&family=Itim&family=Lexend:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="vb-extra.css">
+  <link rel="stylesheet" href="assets/vx-theme.css">
+  <link rel="stylesheet" href="assets/vx-typeset.css">
+</head>
+<body>
+<script>try{if(document.documentElement.classList.contains('vx-light'))document.body.classList.add('light-theme')}catch(e){}</script>
+<main class="ts">
+  <aside class="ts-pages" aria-label="Danh sách trang">
+    <label class="ts-btn primary" for="ts-file">+ Mở ảnh</label>
+    <input id="ts-file" type="file" accept="image/*" multiple hidden>
+    <div id="ts-list" class="ts-list"></div>
+    <p class="ts-hint">Kéo thả ảnh vào khung giữa. Ảnh lớn hơn 3000px sẽ được thu nhỏ.</p>
+  </aside>
+
+  <section class="ts-stage" id="ts-stage">
+    <div class="ts-toolbar">
+      <button class="ts-btn primary" id="ts-detect" disabled>✨ Tự động phát hiện &amp; xoá chữ</button>
+      <button class="ts-btn" id="ts-detect-all" disabled>Tất cả trang</button>
+      <button class="ts-btn" id="ts-refit" disabled>Khớp lại chữ</button>
+      <span class="ts-sp"></span>
+      <button class="ts-btn" id="ts-png" disabled>Tải PNG</button>
+      <button class="ts-btn" id="ts-zip" disabled>Tải ZIP</button>
+    </div>
+    <div class="ts-view" id="ts-view">
+      <div class="ts-empty" id="ts-empty"><b>Chèn chữ tự động</b><span>Mở ảnh manga → bấm “Tự động phát hiện” → dán bản dịch → xuất ảnh.<br>Kéo trên ảnh để tự vẽ khung chữ mới.</span></div>
+      <canvas id="ts-canvas" hidden></canvas>
+    </div>
+    <div class="ts-status" id="ts-status">Chưa có ảnh</div>
+  </section>
+
+  <aside class="ts-side">
+    <section class="ts-card">
+      <h2>Bản dịch (mỗi dòng = 1 khung)</h2>
+      <textarea id="ts-paste" rows="7" placeholder="Dán bản dịch tại đây. Mỗi dòng ứng với 1 khung theo thứ tự đọc. Số thứ tự đầu dòng (1. 2. 3.) sẽ tự bị bỏ."></textarea>
+      <div class="ts-row">
+        <select id="ts-order" title="Thứ tự đọc">
+          <option value="rtl">Đọc phải → trái (manga)</option>
+          <option value="ltr">Đọc trái → phải</option>
+        </select>
+        <button class="ts-btn primary" id="ts-apply" disabled>Chèn vào khung</button>
+      </div>
+    </section>
+
+    <section class="ts-card">
+      <h2>Kiểu chữ mặc định</h2>
+      <div class="ts-grid">
+        <label>Font<select id="ts-font">
+          <option value="'Be Vietnam Pro'">Be Vietnam Pro</option>
+          <option value="'Patrick Hand'">Patrick Hand (viết tay)</option>
+          <option value="'Baloo 2'">Baloo 2 (tròn)</option>
+          <option value="'Itim'">Itim</option>
+          <option value="'Lexend'">Lexend</option>
+          <option value="Arial">Arial</option>
+        </select></label>
+        <label>Đậm<select id="ts-weight"><option value="700">Đậm</option><option value="400">Thường</option><option value="800">Rất đậm</option></select></label>
+        <label>Giãn dòng<input id="ts-lh" type="number" min="0.9" max="1.6" step="0.05" value="1.1"></label>
+        <label>Cỡ tối đa<input id="ts-maxfs" type="number" min="10" max="200" step="1" value="48"></label>
+      </div>
+    </section>
+
+    <section class="ts-card" id="ts-sel" hidden>
+      <h2>Khung đang chọn <span id="ts-selno"></span></h2>
+      <textarea id="ts-text" rows="4"></textarea>
+      <div class="ts-grid">
+        <label>Cỡ chữ (0 = tự động)<input id="ts-fs" type="number" min="0" max="300" step="1" value="0"></label>
+        <label>Màu chữ<input id="ts-color" type="color" value="#000000"></label>
+        <label class="ts-chk"><input id="ts-stroke" type="checkbox"> Viền trắng quanh chữ</label>
+        <label class="ts-chk"><input id="ts-erase" type="checkbox" checked> Xoá chữ gốc</label>
+      </div>
+      <div class="ts-row"><button class="ts-btn" id="ts-del">Xoá khung</button></div>
+    </section>
+
+    <section class="ts-card ts-note">
+      <h2>Cách hoạt động</h2>
+      <p>Tìm bóng thoại trắng bằng vùng liên thông, xoá chữ gốc bằng đúng màu giấy của bóng, rồi tự chọn cỡ chữ lớn nhất vừa <b>theo hình dạng bóng</b> (mỗi dòng canh giữa theo độ rộng thực tế tại dòng đó). Dựa trên ý tưởng của <a href="https://github.com/lilyzono-world/lilyzono" target="_blank" rel="noopener">lilyzono</a> (Apache-2.0), viết lại nhẹ để chạy hoàn toàn trên trình duyệt.</p>
+    </section>
+  </aside>
+</main>
+<script src="jszip.min.js"></script>
+<script src="assets/vx-typeset.js"></script>
+<script src="assets/vx-shell.js"></script>
+</body>
+</html>

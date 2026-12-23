@@ -1,0 +1,38 @@
+/* Tab "Chèn chữ" — dùng biến màu của VisionBox (tự đổi sáng/tối) */
+.ts { display: grid; grid-template-columns: 170px minmax(0, 1fr) 330px; gap: 12px; padding: 12px; height: calc(100vh - var(--vx-bar-h, 58px)); box-sizing: border-box; color: var(--text); font-family: var(--font-ui); }
+.ts > * { min-height: 0; }
+.ts-pages, .ts-side { overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.ts-stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ts-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ts-card h2 { margin: 0; font-size: 12.5px; font-weight: 800; letter-spacing: .02em; color: var(--vx-red-2, #ff6a5c); }
+body.light-theme .ts-card h2 { color: #b9342a; }
+.ts textarea, .ts select, .ts input[type=number] { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font: 13px/1.5 var(--font-ui); }
+.ts textarea { resize: vertical; }
+.ts input[type=color] { width: 100%; height: 32px; padding: 2px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+.ts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ts-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--text-muted); }
+.ts-grid .ts-chk { flex-direction: row; align-items: center; gap: 6px; grid-column: 1 / -1; color: var(--text); font-size: 12.5px; }
+.ts-row { display: flex; gap: 8px; align-items: center; }
+.ts-row select { flex: 1; }
+.ts-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: 600 12.5px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.ts-btn:hover:not(:disabled) { border-color: var(--vx-red, #e2483d); }
+body.light-theme .ts-btn:not(.primary):hover:not(:disabled) { color: #b9342a; background: rgba(214, 57, 46, .07); }
+.ts-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ts-btn.primary { background: var(--vx-grad); border-color: transparent; color: #fff; }
+.ts-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ts-sp { flex: 1; }
+.ts-view { flex: 1; min-height: 0; overflow: auto; background: var(--panel-2); border: 1px dashed var(--border); border-radius: 12px; display: flex; justify-content: center; align-items: flex-start; position: relative; padding: 10px; }
+.ts-view.drag { border-color: var(--vx-red, #e2483d); }
+.ts-view canvas { max-width: 100%; height: auto; display: block; box-shadow: 0 2px 14px -6px rgba(0, 0, 0, .5); touch-action: none; cursor: crosshair; }
+.ts-view canvas[hidden] { display: none; }
+.ts-empty { margin: auto; text-align: center; display: flex; flex-direction: column; gap: 8px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+.ts-empty b { font: 800 20px var(--font-display); color: var(--text); }
+.ts-status { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+.ts-list { display: flex; flex-direction: column; gap: 8px; }
+.ts-thumb { position: relative; border: 2px solid var(--border); border-radius: 10px; overflow: hidden; cursor: pointer; background: var(--panel); }
+.ts-thumb.on { border-color: var(--vx-red, #e2483d); }
+.ts-thumb img { display: block; width: 100%; height: 120px; object-fit: cover; object-position: top; }
+.ts-thumb span { position: absolute; left: 4px; top: 4px; background: rgba(0, 0, 0, .65); color: #fff; font: 700 11px var(--font-mono); padding: 1px 6px; border-radius: 6px; }
+.ts-hint, .ts-note p { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+.ts-note a { color: var(--vx-red-2, #ff6a5c); }
+@media (max-width: 1000px) { .ts { grid-template-columns: 1fr; height: auto; } .ts-view { min-height: 60vh; } .ts-list { flex-direction: row; overflow: auto; } .ts-thumb { min-width: 100px; } }

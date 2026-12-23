@@ -357,60 +357,30 @@ const isAppShortcut = allowedAppShortcuts.some(s =>
     scheduleSaveConfig();
   }
 
-  // ---------- synced image preview size ----------
+  // ---------- synced image preview size (bounded master frame, no inner scrollbar) ----------
   const PREVIEW_MIN = 160;
-  const PREVIEW_MAX = 520;
+  const PREVIEW_MAX = 680;
   const PREVIEW_DEFAULT = 240;
   let currentPreviewWidth = PREVIEW_DEFAULT;
 
-  function setPreviewWidth(px) {
-    currentPreviewWidth = Math.min(PREVIEW_MAX, Math.max(PREVIEW_MIN, px));
+  function applyPreviewFrameVars(px) {
+    currentPreviewWidth = Math.min(PREVIEW_MAX, Math.max(PREVIEW_MIN, Math.round(px)));
+    const frameH = Math.max(380, Math.round(currentPreviewWidth * 1.45));
     document.documentElement.style.setProperty('--img-preview-width', currentPreviewWidth + 'px');
+    document.documentElement.style.setProperty('--img-frame-height', frameH + 'px');
+  }
+
+  function setPreviewWidth(px) {
+    applyPreviewFrameVars(px);
     document.querySelectorAll('.image-size-slider').forEach(s => { s.value = currentPreviewWidth; });
-    // Doi chieu rong anh cung lam doi chieu rong cot OCR/dich (vi cot chu
-    // chiem phan con lai), co the lam chu wrap thanh nhieu/it dong hon ->
-    // can dong bo lai chieu cao vung anh cho tat ca the.
-    syncAllImageSectionHeights();
   }
+  applyPreviewFrameVars(PREVIEW_DEFAULT);
 
-  // Chieu cao MAC DINH cua vung anh khi noi dung OCR/dich con ngan (giong
-  // muc mac dinh truoc day). Neu cot chu cao hon muc nay (nhieu dong), vung
-  // anh se PHINH THEO cho khop, khong bi "lun" thap hon cot chu nua. Van
-  // giu 1 tran an toan de anh webtoon cuc dai khong keo ca the phinh vo han.
-  const IMG_SECTION_BASE_HEIGHT = 420;
-  const IMG_SECTION_CEILING = 900;
-
-  function syncImageSectionHeight(item) {
-    if (!item) return;
-    const imageSection = item.querySelector('.manga-image-section');
-    const textSection = item.querySelector('.manga-text-section');
-    if (!imageSection || !textSection) return;
-    // QUAN TRONG: phai RESET vung anh ve baseline TRUOC khi do chieu cao
-    // cot chu, roi moi do. Neu khong, scrollHeight cua textSection se bi
-    // "khoa" theo chieu cao da bi keo gian (stretch) tu lan truoc (vi khi
-    // anh cao hon, flex stretch keo ca cot chu cao theo dung bang do, va
-    // scrollHeight luc nay tra ve dung chieu cao DA BI KEO GIAN chu khong
-    // phai chieu cao noi dung THAT SU) - khien vung anh khong bao gio tu
-    // co lai duoc sau khi xoa bot chu. Reset ve baseline truoc se loai bo
-    // anh huong keo gian nay, cho phep do dung chieu cao noi dung that.
-    imageSection.style.maxHeight = `${IMG_SECTION_BASE_HEIGHT}px`;
-    const textHeight = textSection.scrollHeight;
-    const target = Math.min(IMG_SECTION_CEILING, Math.max(IMG_SECTION_BASE_HEIGHT, textHeight));
-    imageSection.style.maxHeight = `${target}px`;
-  }
-
-  function syncAllImageSectionHeights() {
-    mangaResults.querySelectorAll('.manga-item').forEach(syncImageSectionHeight);
-  }
-
-  function syncImageSectionHeightByIndex(index) {
-    syncImageSectionHeight(mangaResults.querySelector(`[data-index="${index}"]`));
-  }
-
-  window.addEventListener('resize', () => {
-    clearTimeout(syncAllImageSectionHeights._t);
-    syncAllImageSectionHeights._t = setTimeout(syncAllImageSectionHeights, 150);
-  });
+  // Khung goc (.manga-image-frame) co dinh gioi han & object-fit: contain trong CSS,
+  // khong con dat maxHeight inline gay thanh cuon doc khi keo anh lon.
+  function syncImageSectionHeight() {}
+  function syncAllImageSectionHeights() {}
+  function syncImageSectionHeightByIndex() {}
 
   // LANG_NAMES: dung de dua vao PROMPT gui cho AI (luon giu tieng Anh, khong
   // doi theo ngon ngu giao dien) - KHONG dung de hien thi len UI.
@@ -1741,7 +1711,7 @@ Return ONLY the ${lineCount} refined ${targetName} line(s).`;
               <button type="button" class="image-size-btn" title="${t('adjust_image_size')}"><span class="icon">${ICON_RESIZE}</span></button>
               <div class="image-size-menu">
                 <span class="image-size-menu-label">${t('image_size')}</span>
-                <input type="range" class="image-size-slider" min="160" max="520" step="10" value="240" title="${t('resize_preview')}">
+                <input type="range" class="image-size-slider" min="160" max="680" step="10" value="240" title="${t('resize_preview')}">
                 <button type="button" class="image-size-reset" title="${t('reset_original_size')}"><span class="icon">${ICON_REFRESH}</span></button>
               </div>
             </div>
@@ -1767,7 +1737,9 @@ Return ONLY the ${lineCount} refined ${targetName} line(s).`;
         </div>
         <div class="manga-item-content">
           <div class="manga-image-section">
-            <img src="${imageData.dataUrl}" alt="${t('image_title', { index: index + 1, name: imageData.file.name })}" draggable="false">
+            <div class="manga-image-frame">
+              <img src="${imageData.dataUrl}" alt="${t('image_title', { index: index + 1, name: imageData.file.name })}" draggable="false">
+            </div>
           </div>
           <div class="image-resize-handle" title="${t('drag_to_resize')}"></div>
           <div class="manga-text-section">

@@ -21,9 +21,9 @@ body.light-theme .ts-btn:not(.primary):hover:not(:disabled) { color: #b9342a; ba
 .ts-btn.primary { background: var(--vx-grad); border-color: transparent; color: #fff; }
 .ts-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ts-sp { flex: 1; }
-.ts-view { flex: 1; min-height: 0; overflow: auto; background: var(--panel-2); border: 1px dashed var(--border); border-radius: 12px; display: flex; justify-content: center; align-items: flex-start; position: relative; padding: 10px; }
+.ts-view { flex: 1; min-height: 0; overflow: hidden; background: var(--panel-2); border: 1px dashed var(--border); border-radius: 12px; display: flex; justify-content: center; align-items: center; position: relative; padding: 10px; box-sizing: border-box; }
 .ts-view.drag { border-color: var(--vx-red, #e2483d); }
-.ts-view canvas { max-width: 100%; height: auto; display: block; box-shadow: 0 2px 14px -6px rgba(0, 0, 0, .5); touch-action: none; cursor: crosshair; }
+.ts-view canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; box-shadow: 0 2px 14px -6px rgba(0, 0, 0, .5); touch-action: none; cursor: crosshair; }
 .ts-view canvas[hidden] { display: none; }
 .ts-empty { margin: auto; text-align: center; display: flex; flex-direction: column; gap: 8px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
 .ts-empty b { font: 800 20px var(--font-display); color: var(--text); }

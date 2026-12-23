@@ -12,9 +12,9 @@
   function readLines(el) {
     if (!el) return [];
     const rows = el.querySelectorAll(':scope > .line-row .line-text');
-    if (rows.length) return Array.from(rows).map(r => r.textContent);
+    if (rows.length) return Array.from(rows).map(r => String(r.textContent || '').replace(/[\r\n\t]+/g, ' ').trim());
     const t = (el.innerText || '').trim();
-    return t && !el.classList.contains('empty') ? t.split('\n') : [];
+    return t && !el.classList.contains('empty') ? t.split('\n').map(s => s.replace(/[\r\n\t]+/g, ' ').trim()) : [];
   }
 
   function renderBilingual(transEl, srcLines, dstLines) {
@@ -23,8 +23,8 @@
     const n = Math.max(srcLines.length, dstLines.length);
     transEl.innerHTML = '';
     for (let i = 0; i < n; i++) {
-      const rawS = (srcLines[i] || '').trim();
-      const rawT = (dstLines[i] || '').trim();
+      const rawS = String(srcLines[i] || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+      const rawT = String(dstLines[i] || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
       if (!rawS && !rawT) continue;
       const sfx = VB.isSfxLine(rawS) || VB.isSfxLine(rawT);
       const t = (sfx ? `${tag} ${VB.stripSfx(rawT)}` : rawT).trim() || '⟨thiếu bản dịch⟩';

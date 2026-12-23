@@ -1257,115 +1257,73 @@ if (activeConfirm) {
   // hieu dung y va bam sat huong dan hon - tieng Viet khong dau de gay
   // nhap nhang khi model token hoa/dien giai.
   function buildOcrPrompt(sourceLang, skipSfx) {
-    // Bubble boundary rule - shared across all 4 languages. This is the fix
-    // for the most common mistake: text inside one bubble getting wrapped
-    // onto multiple output lines just because it word-wraps inside a
-    // narrow bubble shape.
+    const isCjkNoSpace = sourceLang === 'ja' || sourceLang === 'zh';
+    const joinRule = isCjkNoSpace
+      ? `For ${sourceLang === 'ja' ? 'Japanese vertical (tategaki) or horizontal' : 'Chinese'} text inside ONE bubble/box/narration cluster: read columns in their natural order (vertical columns RIGHT-to-LEFT, top-to-bottom) and concatenate all wrapped columns of that single bubble/block SEAMLESSLY onto ONE single line with NO line breaks and NO artificial spaces mid-sentence (only use a single space between genuinely distinct labels such as chapter number + title, e.g. "第39話 言語の七番目の機能").`
+      : `Join all wrapped visual rows belonging to the same bubble/box with a single space onto ONE single output line.`;
+
     const bubbleRule = `
-BUBBLE BOUNDARY RULE (the single most important rule - read this carefully before anything else):
-- A speech bubble is a single, fully enclosed graphical outline (an oval, a cloud shape, a jagged/spiky outline for shouting, or a rectangular caption/narration box). Any text located INSIDE one such outline belongs to ONE single bubble - no matter if it visually wraps into 2-5 lines because the bubble is narrow, changes font size mid-sentence, or contains ellipses ("...") or gaps.
-- When you produce your output, you MUST merge ALL the text from the same bubble into a SINGLE output line (join the wrapped fragments with a single space). NEVER create an extra output line just because the text wraps naturally inside a bubble - this is the single most important rule to follow carefully, and the most common mistake when scanning densely-packed pages.
-- EXAMPLE: if one bubble visually shows the text broken across 3 lines like:
-    "I can't believe
-    you actually
-    did that!"
-  your output for that ONE bubble must be a SINGLE line: "I can't believe you actually did that!" - do NOT output it as 3 separate lines.
-- Conversely, two DIFFERENT bubbles (two separate graphical outlines) - even if placed close together, touching, or overlapping - MUST become two SEPARATE output lines. Never merge two different bubbles into one line, even if their text would read naturally as one continuous sentence.
-- A rectangular caption/narration box (no pointed tail toward a character) is still a normal text unit that must be extracted in full just like a speech bubble - do NOT skip it or mistake it for SFX.
-- Before finalizing your answer, double check each output line: does it correspond to EXACTLY one bubble outline in the image? If a line looks like it might actually be two merged bubbles, or a bubble that got split into two lines, fix it.`;
+SINGLE-LINE BUBBLE & NARRATION RULE (CRITICAL — #1 PRIORITY):
+- ONE output line = ONE speech bubble (oval/cloud/spiky outline), ONE rectangular caption box, OR ONE cohesive borderless narration block (floating narration lines grouped together in one spot of the panel).
+- NEVER split a single bubble, caption box, or cohesive narration cluster across multiple output lines, even when the text wraps across 2–6 rows/columns, changes font size, or has pauses ("..."). ${joinRule}
+- Conversely, two SEPARATE bubbles (two distinct outlines, even if touching, overlapping, or continuing one sentence) MUST be two SEPARATE output lines.
+- Before answering, verify every output line: 1 bubble/block = 1 flat single line (zero internal line breaks).`;
 
     const sfxInstruction = skipSfx
       ? `
-SFX RULE (exclude completely):
-- Completely IGNORE any sound-effect / onomatopoeia lettering that is drawn directly onto the artwork itself, with NO enclosing bubble or box outline around it (for example: footsteps, impact sounds, animal sounds, wind, explosions...).
-- ONLY extract text that sits inside an actual speech bubble or caption box (see the bubble boundary rule above). Do not output any SFX line at all.`
+SFX RULE (EXCLUDE):
+- Completely IGNORE sound effects / onomatopoeia drawn directly onto the artwork with no enclosing bubble/box. Extract dialogue, narration, and meaningful in-panel signs only.`
       : `
-SFX RULE (include, keep in true reading position):
-- If the page contains SFX (stylized sound-effect lettering drawn directly onto the artwork, with no enclosing outline), include each one as its own separate output line, placed EXACTLY where it falls in the true reading order of the page - read the WHOLE page (both bubbles and SFX together) strictly in the reading order defined below, and output every element (bubble or SFX) as one line in that same visual order. Do NOT group all SFX together at the end of the output - an SFX that visually appears between two bubbles must appear between those two bubbles' lines in your output, matching the page's real top-to-bottom layout.
-- For SFX specifically: look CAREFULLY at the actual shape of every letter as it appears in the image (SFX lettering is often rotated, distorted, stretched, or heavily stylized) and transcribe EXACTLY what you see. Do NOT guess a common/familiar SFX word if it does not match the actual letter shapes in the image - guessing instead of reading is the main cause of inaccurate SFX transcription.
-- If an SFX is too stylized to read with full confidence, still transcribe your best reading of it, prioritizing accuracy to the actual lettering over guessing a "typical" sound effect.`;
+SFX RULE (INCLUDE IN READING ORDER):
+- Include standalone sound effects / onomatopoeia drawn on the artwork, each on its own single line in true visual reading position (never group SFX at the end). Read actual letter/kana strokes carefully instead of guessing generic SFX.`;
 
     const outro = `
-If the WHOLE page contains no readable text at all (pure artwork, blank page, or only SFX while SFX are excluded), output exactly: [NO TEXT]
-Return ONLY the scanned text lines. Do not add a title, numbering, or any explanation.`;
+- Skip watermarks, page numbers, scanlation credits, and unreadable scribbles. Never output placeholders like "(blank)" or "(no text)".
+- If the ENTIRE page has no readable text (or only excluded SFX), output exactly: [NO TEXT]
+- Return ONLY the raw extracted lines — one bubble/block per line, no numbering, no markdown, no commentary.`;
 
     if (sourceLang === 'ko') {
-      return `This is a page from a Korean comic (manhwa). Your task is to OCR the text from the speech bubbles / text boxes on this page.
-
-IMPORTANT INSTRUCTIONS:
-1. Scan in true reading order: top to bottom, left to right.
-2. Each separate bubble/box goes on its own output line (see the bubble boundary rule below).
-3. Do NOT translate anything - extract the original Korean text exactly as written.
-4. Preserve every character and punctuation mark from the source text.
-5. Do not add any explanation or commentary besides the scanned text.
+      return `Extract all Korean comic (manhwa) text from this page image.
+1. Reading order: strictly top-to-bottom, left-to-right.
+2. Output the exact Korean characters and punctuation — do NOT translate.
 ${bubbleRule}
 ${sfxInstruction}
 ${outro}`;
     }
 
     if (sourceLang === 'zh') {
-      return `This is a page from a Chinese comic (manhua). Your task is to OCR the text from the speech bubbles / text boxes on this page.
-
-IMPORTANT INSTRUCTIONS:
-1. Scan in true reading order: top to bottom, left to right.
-2. Each separate bubble/box goes on its own output line (see the bubble boundary rule below).
-3. Do NOT translate anything - extract the original Chinese text exactly as written.
-4. Keep the original Han characters as-is - do not convert between Simplified and Traditional.
-5. Preserve every punctuation mark and special character from the source text.
-6. Do not add any explanation or commentary besides the scanned text.
+      return `Extract all Chinese comic (manhua) text from this page image.
+1. Reading order: top-to-bottom (right-to-left for traditional vertical manga layout, left-to-right for webtoon/horizontal layout).
+2. Keep exact Simplified/Traditional Hanzi and punctuation as printed — do NOT convert or translate.
 ${bubbleRule}
 ${sfxInstruction}
 ${outro}`;
     }
 
     if (sourceLang === 'ja') {
-      return `This is a page from a Japanese manga. Your task is to OCR the text from the speech bubbles / text boxes on this page.
-
-IMPORTANT INSTRUCTIONS:
-1. Each separate bubble/box goes on its own single output line, with all wrapped text inside that bubble merged into that one line (see the bubble boundary rule below for the full rule and example). This is mandatory and is the instruction most often gotten wrong - read it carefully.
-2. The ORDER in which bubbles are listed on the page MUST always follow standard manga reading order: top to bottom, right to left. This is mandatory.
-3. Do NOT translate anything - extract the original Japanese text of each bubble exactly as written. This is mandatory.
-4. If kanji is paired with furigana, scan only the main text (the kanji) and ignore the furigana.
-5. Preserve punctuation marks and special characters from the source text.
-6. Do not add any explanation or commentary besides the scanned text.
+      return `Extract all Japanese manga text from this page image.
+1. Reading order BETWEEN panels/bubbles: standard manga order — panel tiers top-to-bottom; within each tier RIGHT-to-LEFT; within a panel rightmost/highest bubble first.
+2. Ignore furigana/ruby reading aids next to kanji — transcribe ONLY the main kanji/kana text and exact punctuation. Do NOT translate.
 ${bubbleRule}
 ${sfxInstruction}
 ${outro}`;
     }
 
     if (sourceLang === 'manga-en') {
-      return `This is a page from an English-language manga (an English scanlation/edition that keeps the ORIGINAL Japanese manga panel layout - only the text itself has been translated/lettered into English, the physical page layout is untouched).
-
-WARNING - THE #1 MISTAKE TO AVOID: seeing English text makes it very tempting to scan the page left-to-right like a normal English comic. That would be WRONG here. The panel and bubble LAYOUT on this page is still the original Japanese manga layout, which reads right-to-left, regardless of the fact that the lettering inside each bubble happens to be in English. Do not let the language of the text influence the layout reading direction.
-
-FOLLOW THIS EXACT STEP-BY-STEP PROCEDURE TO DETERMINE THE READING ORDER (do this mentally before writing your final answer):
-Step 1: Look at the page and mentally split it into horizontal rows ("tiers") of panels, based on the panel border lines, ordered from the TOP of the page down to the BOTTOM.
-Step 2: Take the FIRST (topmost) tier. Look at how many panels are in that tier and where they sit left-to-right on the page.
-Step 3: Within that tier, process the panels in this exact order: the panel drawn FURTHEST TO THE RIGHT comes first, then the next one to its left, and so on, ending with the panel FURTHEST TO THE LEFT in that tier. (For a tier with only one panel, there is nothing to reorder.)
-Step 4: Within a single panel, if it contains two or more bubbles, order them the same way: the bubble positioned more to the right (or, if two bubbles are at roughly the same horizontal position, the one positioned higher up) comes before the one to its left / below it.
-Step 5: After finishing a tier, move to the NEXT tier down and repeat steps 2-4, continuing until you reach the bottom of the page.
-Step 6: Before writing your final output, mentally re-walk through the order you produced and confirm it matches this right-to-left-per-tier procedure - if any two bubbles look swapped, fix them now.
-
-IMPORTANT INSTRUCTIONS:
-1. Apply the step-by-step procedure above to determine the order of your output lines. This is mandatory.
-2. WITHIN each individual bubble, the English text itself is naturally written and read left to right as normal English (do not reverse the letters or word order of the English text) - the procedure above only governs the ORDER BETWEEN different bubbles/panels, not the direction of the text inside one bubble.
-3. Each separate bubble/box goes on its own single output line, with all wrapped text inside that bubble merged into that one line (see the bubble boundary rule below for the full rule and example). This is mandatory.
-4. Do NOT translate anything - extract the original English text of each bubble exactly as written. This is mandatory.
-5. Preserve punctuation marks and special characters from the source text.
-6. Do not add any explanation or commentary besides the scanned text.
+      return `Extract all English text from this manga-layout page image.
+WARNING: Although the text is in English, the PANEL & BUBBLE LAYOUT is Japanese manga order (right-to-left).
+1. Split the page into horizontal panel tiers from TOP to BOTTOM.
+2. Within each tier, scan panels from FURTHEST RIGHT to FURTHEST LEFT.
+3. Within each panel, scan the rightmost/highest bubble first, moving left and down.
+4. Inside each individual bubble, read the English words normally left-to-right. Do NOT translate or alter spelling/punctuation.
 ${bubbleRule}
 ${sfxInstruction}
 ${outro}`;
     }
 
-    return `This is a page from an English-language comic. Your task is to OCR the text from the speech bubbles / text boxes on this page.
-
-IMPORTANT INSTRUCTIONS:
-1. Scan in true reading order: top to bottom, left to right.
-2. Each separate bubble/box goes on its own output line (see the bubble boundary rule below).
-3. Do NOT translate anything - extract the original English text exactly as written.
-4. Preserve every character and punctuation mark from the source text.
-5. Do not add any explanation or commentary besides the scanned text.
+    return `Extract all English comic text from this page image.
+1. Reading order: top-to-bottom, left-to-right.
+2. Keep exact original English wording and punctuation — do NOT translate.
 ${bubbleRule}
 ${sfxInstruction}
 ${outro}`;
@@ -1374,109 +1332,86 @@ ${outro}`;
   function buildTranslatePrompt(text, sourceLang, targetLang) {
     const sourceName = LANG_NAMES[sourceLang] || sourceLang;
     const targetName = LANG_NAMES[targetLang] || targetLang;
-    
-    return `You are an elite comic localizer and master translator with 20+ years of experience translating from ${sourceName} to ${targetName}.
+    const lineCount = String(text || '').split('\n').filter(l => l.trim()).length;
+    const viRule = targetLang === 'vi'
+      ? `\n- VIETNAMESE PRONOUNS & REGISTER: Lock natural 2-way pronoun pairs (tôi–cậu, tớ–cậu, anh–em, chị–em, tao–mày, ta–ngươi, con–bố/mẹ, tiền bối–em…) from the artwork (age, gender, uniform/rank, posture, facial expression) + source pronouns/honorifics (俺/僕/私/お前/貴様/-さん/-先輩, 나/저/형/오빠/선배, 我/本座/师兄) + STORY CONTEXT (if provided). Keep pairs consistent across the page unless emotions visibly shift.`
+      : '';
 
-Below is the OCR text scanned from a comic page, along with the image of that same page. EACH LINE is a separate speech bubble / text box.
+    return `You are an elite comic localizer translating from ${sourceName} to ${targetName}. You can SEE the attached comic page image.
 
-OCR text:
+SOURCE OCR (${lineCount} lines — each line is ONE bubble / narration block in reading order):
 ${text}
 
---- MENTAL CONTEXT ANALYSIS (DO THIS SILENTLY BEFORE TRANSLATING) ---
-To achieve a perfect localization, mentally analyze the IMAGE and the TEXT using this framework:
-1. VISUAL CUES: What is happening in the panel? Are they fighting, whispering, or running? (Use the art to resolve ambiguous pronouns like "it", "this", or dropped subjects).
-2. CHARACTER DYNAMICS: Who is speaking to whom? What is their age difference and relationship? (Crucial for choosing the exact correct pronouns, honorifics, and politeness levels in ${targetName}).
-3. EMOTIONAL TONE: Read the facial expressions. Is the tone sarcastic, terrified, casual, or formal?
+VISUAL & CONTEXTUAL RULES (analyze silently — NEVER output analysis):
+- Match each OCR line to its bubble/box on the image: follow bubble tails for speaker identity, eye-lines/posture for listener, and facial expressions for emotional intensity.
+- Container register: speech bubbles = natural spoken dialogue; cloud/dotted bubbles = inner monologue; rectangular/borderless captions = tight narrative prose.${viRule}
+- Dynamic equivalence: translate contextual meaning and subtext into vivid, natural ${targetName} (never stiff word-for-word calques). Preserve each character's unique voice, slang, stammering, cut-off sentences, and verbal tics.
+- Elongated wave dash "〜" / "～" = drawn-out sound (lengthen vowel/particle naturally; do NOT turn into ellipsis "...").
+- Use normal sentence case in ${targetName} even if source text is ALL CAPS. Render standalone SFX concisely and punchily.
 
---- TRANSLATION INSTRUCTIONS ---
-1. DYNAMIC EQUIVALENCE: Do not translate word-for-word. Translate the *contextual meaning*. Your output must sound exactly like what a native ${targetName} speaker would naturally say in this specific situation. Keep the dialogue punchy, concise, and direct.
-2. ADAPTATION & SFX: Adapt idioms and jokes to ${targetName} equivalents. If a line is a standalone sound-effect/SFX word (e.g. BANG, THUD, meow), translate/transliterate it BRIEFLY into an equivalent in ${targetName} that keeps the spirit of a sound effect.
-3. CAPITALIZATION: The source OCR text may be entirely in UPPERCASE letters, but your translation MUST use normal sentence case following the normal spelling conventions of ${targetName}. Do NOT capitalize an entire word/sentence just because the source text was uppercase.
-4. THE JAPANESE WAVE DASH "〜" (or "～"): This indicates a drawn-out, elongated sound. Do NOT translate/replace it with an ellipsis "...", since that implies hesitation. Instead, render the elongated sound naturally (e.g., by lengthening the last vowel/sound).
-5. STRICT FORMATTING (MANDATORY):
-   - The number of lines in your translation MUST exactly match the number of lines in the OCR text.
-   - EVERY line in the source must correspond to EXACTLY ONE line in the translation (never merge or split lines).
-   - NEVER write a placeholder note/marker (such as "(blank)", "(empty)", "N/A"). If a line genuinely has nothing to translate, leave that line as a truly empty line.
-   - NEVER output your "Mental Context Analysis" text. Output ONLY the final translated lines.
-
+STRICT 1-TO-1 SINGLE-LINE OUTPUT (MANDATORY):
+- Output EXACTLY ${lineCount} line(s): 1 translated single line per OCR input line, in the EXACT same order.
+- NEVER merge two lines, NEVER split one line into two, NEVER number lines, and NEVER output raw source text, notes, or placeholders like "(blank)".
 ${getStyleGuideBlock(targetName, 'translate')}
-
-Return ONLY the final translation. Do not add any explanation or notes.`;
-}
-
-  // ---------- Refine OCR (doc lap hoan toan voi buildOcrPrompt/buildTranslatePrompt o tren) ----------
-  // Muc dich: gui LAI anh + ban OCR HIEN CO cho Gemini, yeu cau doi chieu
-  // lai voi tung bong thoai/thoai ngoai trong anh de gom dung dong (sua
-  // loi bi tach dong trong cung 1 bong thoai, hoac gop nham 2 bong khac
-  // nhau). Prompt nay KHONG goi lai buildOcrPrompt va khong lam thay doi
-  // hanh vi cua OCR/Translate thong thuong.
-  function buildRefineOcrPrompt(sourceLang, skipSfx, previousOcrText, contentType) {
-    const langName = LANG_NAMES[sourceLang] || sourceLang;
-    const sfxNote = skipSfx
-      ? `Sound-effect/onomatopoeia lettering drawn directly on the artwork (no bubble/box outline) should be EXCLUDED, same as before - do not add any SFX line.`
-      : `If the page has sound-effect/onomatopoeia lettering drawn directly on the artwork (no bubble/box outline), keep it as its own separate line, placed exactly where it falls in true reading order among the bubbles.`;
-    const readingOrderNote = contentType === 'manga'
-      ? `The reading order MUST follow standard MANGA reading order: top to bottom, right to left. This is mandatory - re-check the order of every bubble against this direction, not just against the previous OCR result's order.`
-      : `The reading order MUST follow standard WEBTOON reading order: top to bottom, left to right. This is mandatory - re-check the order of every bubble against this direction, not just against the previous OCR result's order.`;
-
-    return `You are proofreading and correcting an existing OCR scan of a page from a ${langName} comic, by comparing it carefully against the actual image.
-
-PREVIOUS OCR RESULT (this is what was scanned before, it may contain mistakes):
-${previousOcrText}
-
-THE MOST COMMON MISTAKE IN THE PREVIOUS RESULT: text that belongs to ONE single speech bubble (one fully enclosed outline - oval, cloud shape, jagged shout shape, or rectangular caption/narration box) got wrongly split into two or more separate lines above, usually because the text wraps into multiple visual rows inside a narrow bubble. Your main job is to fix this.
-
-YOUR TASK:
-1. Look carefully at the actual image and identify every individual bubble/box outline and every piece of SFX text (if applicable).
-2. For each bubble/box, ALL of its text - no matter how many visual rows it wraps into inside the bubble - must become exactly ONE output line (join wrapped fragments with a single space).
-3. If two DIFFERENT bubbles were wrongly merged into one line in the previous result, split them back into separate lines.
-4. ${readingOrderNote}
-5. Do NOT translate anything - keep the original ${langName} text exactly as written, character for character.
-6. Do NOT invent, summarize, or drop any bubble's text - every bubble present in the image must be represented.
-7. ${sfxNote}
-8. If, after careful review, the previous OCR result was already correct, simply return it unchanged.
-9. NEVER write a placeholder note/marker for a line (such as "(blank)", "(empty)", "(bỏ trống)", "(để trống)", "(no text)"...) - if a bubble truly has no legible text, skip that line entirely instead.
-
-Return ONLY the corrected list of scanned text lines, one bubble/box per line, in reading order. Do not add a title, numbering, explanation, or any commentary.`;
+Return ONLY the ${lineCount} translated line(s).`;
   }
 
-  // ---------- Refine Translation (doc lap hoan toan voi buildTranslatePrompt/buildRefineOcrPrompt o tren) ----------
-  // Muc dich: gui LAI anh + OCR hien co + ban dich HIEN CO cho Gemini, cho
-  // phep nguoi dung nhap them 1 yeu cau tuy chinh (vd doi xung ho, sat ngu
-  // canh hon...). Prompt nay KHONG goi lai buildTranslatePrompt/buildRefineOcrPrompt
-  // va khong lam thay doi hanh vi cua Translate/Refine OCR thong thuong.
+  // ---------- Refine OCR ----------
+  function buildRefineOcrPrompt(sourceLang, skipSfx, previousOcrText, contentType) {
+    const langName = LANG_NAMES[sourceLang] || sourceLang;
+    const isCjkNoSpace = sourceLang === 'ja' || sourceLang === 'zh';
+    const sfxNote = skipSfx
+      ? `Exclude all standalone sound effects / onomatopoeia drawn directly on the artwork without an enclosing bubble/box.`
+      : `Keep standalone sound effects drawn on the artwork, each on its own single line in true visual reading position.`;
+    const readingOrderNote = contentType === 'manga'
+      ? `Reading order MUST follow MANGA layout: panel tiers top-to-bottom, within each tier RIGHT-to-LEFT, rightmost/highest bubble first.`
+      : `Reading order MUST follow WEBTOON/COMIC layout: strictly top-to-bottom, left-to-right.`;
+    const joinNote = isCjkNoSpace
+      ? `Concatenate wrapped vertical columns/rows of the same bubble or cohesive borderless narration block seamlessly onto ONE single line without spaces mid-clause (ignore furigana/ruby).`
+      : `Join wrapped rows inside the same bubble/box with a single space onto ONE single line.`;
+
+    return `Proofread and fix this ${langName} OCR scan against the attached comic page image.
+
+PREVIOUS OCR:
+${previousOcrText}
+
+FIX IN PRIORITY ORDER:
+1. SINGLE-LINE MERGE (#1 fix): Any single bubble, caption box, or cohesive borderless narration cluster whose wrapped rows/columns got split across multiple lines MUST be merged back into ONE single line. ${joinNote}
+2. BUBBLE SPLIT: If two separate bubble outlines were merged into one line, split them into separate lines.
+3. ORDER: ${readingOrderNote}
+4. ACCURACY: Fix misread characters/punctuation and restore any missed bubbles. Do NOT translate. ${sfxNote}
+5. Never output numbering, commentary, or placeholders like "(blank)".
+
+Return ONLY the corrected raw lines, one bubble/block per line.`;
+  }
+
+  // ---------- Refine Translation ----------
   function buildRefineTranslatePrompt(sourceLang, targetLang, skipSfx, ocrText, previousTranslation, userInstruction) {
     const sourceName = LANG_NAMES[sourceLang] || sourceLang;
     const targetName = LANG_NAMES[targetLang] || targetLang;
+    const lineCount = String(previousTranslation || '').split('\n').filter(l => l.trim()).length;
     const sfxNote = skipSfx
-      ? `Sound-effect/onomatopoeia lines (if any ended up in the previous translation) should be EXCLUDED - do not keep or add any SFX line.`
-      : `If the source has sound-effect/onomatopoeia lines, keep translating/transliterating them briefly as sound effects, in the same line position as before - do not drop them.`;
+      ? `Exclude standalone sound-effect lines if any slipped in.`
+      : `Keep sound-effect lines concise and punchy in their exact line positions.`;
     const extraInstructionBlock = userInstruction
-      ? `
-ADDITIONAL USER INSTRUCTION (apply this carefully together with everything above - if it conflicts with a general style choice below, the user instruction takes priority):
-${userInstruction}
-`
+      ? `\nPRIORITY USER INSTRUCTION (overrides general style preferences where applicable):\n${userInstruction}\n`
       : '';
 
-    return `You are proofreading and refining an existing ${targetName} translation of a page from a ${sourceName} comic, by comparing it carefully against the source OCR text and the actual image.
+    return `You are refining an existing ${targetName} comic translation against the ${sourceName} OCR script and the attached page image.
 
-SOURCE OCR TEXT (${sourceName}), one line per bubble:
+SOURCE OCR (${sourceName}, 1 line per bubble):
 ${ocrText}
 
-PREVIOUS TRANSLATION (${targetName}), one line per bubble, in the SAME order as the OCR text above (this is what was translated before, it may contain mistakes):
+CURRENT TRANSLATION (${targetName}, ${lineCount} lines):
 ${previousTranslation}
 ${extraInstructionBlock}
-YOUR TASK:
-1. Compare each translated line against its corresponding OCR line and the image, and correct any mistranslation, awkward phrasing, wrong tone, or meaning that doesn't fit the page's context/art.
-2. Keep the SAME number of lines and the SAME line order as the previous translation - never merge or split lines, and never add or remove a line.
-3. Use NATURAL phrasing suited to the comic genre, with modern, easy-to-understand wording.
-4. Convey the correct emotion and context of each bubble, using the image for context.
-5. ${sfxNote}
-6. If, after careful review, a line was already correct, keep it unchanged.
-7. Do not add a title, numbering, explanation, or any commentary.
-8. NEVER write a placeholder note/marker for a line (such as "(blank)", "(empty)", "(bỏ trống)", "(để trống)", "(no text)", "N/A"...) - if a line genuinely has nothing to translate, leave that line as a truly empty line (zero characters) instead of writing any word/note about it.
+REFINEMENT RULES:
+1. Fix mistranslations, stiff/literal phrasing, wrong speaker/listener pronouns, or lines whose tone/register mismatches the artwork and STORY CONTEXT.
+2. Keep EXACTLY ${lineCount} line(s) in the EXACT same 1-to-1 order — never merge, split, add, drop, or number lines.
+3. ${sfxNote}
+4. Never output placeholders ("(blank)", "N/A") or translator commentary.
 ${getStyleGuideBlock(targetName, 'refine')}
-Return ONLY the refined translation, one line per bubble, in the same order as above.`;
+Return ONLY the ${lineCount} refined ${targetName} line(s).`;
   }
 
   // ---------- Gemini calls ----------
@@ -1701,7 +1636,7 @@ Return ONLY the refined translation, one line per bubble, in the same order as a
     if (imageData._isBlank) return NO_TEXT_MARK;
     const prompt = buildOcrPrompt(sourceLangSelect.value, skipSfxToggle.checked);
     let text = await callGemini({
-      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, mimeType: imageData._apiMime, temperature: 0.1, itemIndex
+      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, mimeType: imageData._apiMime, temperature: 0.1, maxOutputTokens: 8192, itemIndex
     });
     text = text
       .replace(/\n\s*\n/g, '\n')
@@ -1722,7 +1657,7 @@ Return ONLY the refined translation, one line per bubble, in the same order as a
     const base64 = await shrinkForApi(imageData);
     const prompt = buildTranslatePrompt(imageData.ocrResult, sourceLangSelect.value, targetLangSelect.value);
     let text = await callGemini({
-      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, mimeType: imageData._apiMime, temperature: 0.6, maxOutputTokens: 8192, itemIndex
+      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, mimeType: imageData._apiMime, temperature: 0.35, maxOutputTokens: 8192, itemIndex
     });
     text = text.replace(/^(Translation:|Translated text:|Here is the translation:)/i, '').trim();
     if (isNoText(text)) return NO_TEXT_MARK;
@@ -1759,10 +1694,10 @@ Return ONLY the refined translation, one line per bubble, in the same order as a
     const apiKey = getApiKey();
     if (!apiKey) throw new Error(t('missing_api_key'));
     if (!imageData.ocrResult) throw new Error(t('no_ocr_to_refine'));
-    const base64 = imageData.dataUrl.split(',')[1];
+    const base64 = await shrinkForApi(imageData);
     const prompt = buildRefineOcrPrompt(sourceLangSelect.value, skipSfxToggle.checked, imageData.ocrResult, currentContentType);
     let text = await callGemini({
-      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, temperature: 0.1, itemIndex
+      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, mimeType: imageData._apiMime, temperature: 0.1, maxOutputTokens: 8192, itemIndex
     });
     text = text
       .replace(/\n\s*\n/g, '\n')
@@ -1777,13 +1712,13 @@ Return ONLY the refined translation, one line per bubble, in the same order as a
     const apiKey = getApiKey();
     if (!apiKey) throw new Error(t('missing_api_key'));
     if (!imageData.translationResult) throw new Error(t('no_translation_to_refine'));
-    const base64 = imageData.dataUrl.split(',')[1];
+    const base64 = await shrinkForApi(imageData);
     const prompt = buildRefineTranslatePrompt(
       sourceLangSelect.value, targetLangSelect.value, skipSfxToggle.checked,
       imageData.ocrResult || '', imageData.translationResult, userInstruction
     );
     let text = await callGemini({
-      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, temperature: 0.6, maxOutputTokens: 8192, itemIndex
+      apiKey, model: getSelectedModel(), promptText: prompt, base64Image: base64, mimeType: imageData._apiMime, temperature: 0.35, maxOutputTokens: 8192, itemIndex
     });
     text = text.replace(/^(Translation:|Translated text:|Here is the translation:)/i, '').trim();
     text = stripEmptyLines(text);

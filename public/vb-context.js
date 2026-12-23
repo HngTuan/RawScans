@@ -326,7 +326,7 @@
     return kept.length ? kept : pool;
   }
 
-  /* ------------------------- Bộ prompt nâng cấp ------------------------- */
+  /* ------------------------- Bộ prompt chuyên sâu v4 (Chi tiết cao · Đa tầng) ------------------------- */
   const LANG = { ja: 'tiếng Nhật', ko: 'tiếng Hàn', zh: 'tiếng Trung', en: 'tiếng Anh' };
 
   function genreBlock() {
@@ -337,63 +337,156 @@
       lines.push('Thể loại người dùng chỉ định: ' + picked.join(', '));
       picked.forEach((g) => lines.push(`  • ${g}: ${GENRES[g]}`));
     }
-    if ($('c-genre-auto').checked) lines.push('Bạn được phép bổ sung thể loại khác nếu hình ảnh cho thấy rõ, kèm lý do ngắn.');
-    if (extra) lines.push('Quy tắc văn phong & xưng hô ưu tiên: ' + extra);
+    if ($('c-genre-auto').checked) lines.push('Tự nhận diện bổ sung thể loại phụ / sắc thái thực tế từ nét vẽ, bố cục và nhịp thoại (kèm dẫn chứng ngắn).');
+    if (extra) lines.push('Hiến pháp văn phong & quy tắc xưng hô ưu tiên: ' + extra);
     return lines.join('\n');
   }
 
+  /** Rút trích nhanh các tên nhân vật, cặp xưng hô & thuật ngữ đã chốt trong bản nền để các luồng quét lô mới bám sát nhất quán */
+  function extractBaseAnchors(baseText, maxChars) {
+    if (!baseText) return '';
+    const lim = maxChars || 4500;
+    const picked = [];
+    let total = 0;
+    String(baseText).split('\n').forEach((raw) => {
+      if (total >= lim) return;
+      const line = raw.trim();
+      if (!line || line.length < 5 || line.length > 240) return;
+      if (/→|->|\|/.test(line) && !/^[-=]{3,}/.test(line)) {
+        picked.push(line);
+        total += line.length + 1;
+      }
+    });
+    return picked.length
+      ? '[MỎ NEO ĐÃ CHỐT TỪ HỒ SƠ NỀN — BẮT BUỘC GIỮ ĐỒNG NHẤT TÊN & XƯNG HÔ]\n' + picked.join('\n')
+      : '';
+  }
+
   function extractPrompt(o) {
+    const outLang = o.dst === 'en' ? 'tiếng Anh (English)' : 'tiếng Việt';
     const p = [];
-    p.push(`Bạn là biên tập viên trưởng chuẩn bị hồ sơ dịch thuật truyện tranh. Bạn ĐANG NHÌN THẤY ${o.count} trang truyện ${LANG[o.src] || o.src} (lô ${o.batch}/${o.total}: ${o.firstPage} → ${o.lastPage}).`);
-    p.push(`Nhiệm vụ: TRÍCH XUẤT CHÍNH XÁC dữ kiện nhân vật, quan hệ xưng hô 2 chiều, kính ngữ và thuật ngữ phục vụ dịch sang ${o.dst === 'en' ? 'tiếng Anh' : 'tiếng Việt'}. KHÔNG dịch toàn bộ thoại.`);
+    p.push(`Bạn là Tổng đạo diễn bản địa hoá truyện tranh (Senior Manga Localization Director). Bạn ĐANG QUAN SÁT TRỰC TIẾP ${o.count} trang truyện gốc bằng ${LANG[o.src] || o.src} (Lô ${o.batch}/${o.total}: từ trang "${o.firstPage}" đến "${o.lastPage}").`);
+    p.push(`Nhiệm vụ: Giải phẫu KỸ LƯỠNG từng khung tranh + từng bóng thoại/khung dẫn chuyện/chữ nền để thu thập dữ liệu THÔ CỰC KỲ CHI TIẾT bằng ${outLang} phục vụ xây dựng Hồ sơ Ngữ cảnh (Translation Bible) 8 phần. KHÔNG dịch chép lại toàn bộ trang, nhưng PHẢI trích đầy đủ mọi chi tiết nhân vật, mặt chữ gốc, đại từ, kính ngữ, quan hệ xưng hô 2 chiều, thuật ngữ và diễn biến (thà ghi dư chi tiết còn hơn bỏ sót).`);
     p.push('');
-    p.push('QUY TẮC QUAN SÁT HÌNH ẢNH + THOẠI:');
-    p.push('1. Kết hợp cả HÌNH ẢNH (ngoại hình, tuổi, giới tính, đồng phục/phù hiệu, tư thế cúi đầu, khoảng cách thân mật, biểu cảm) VÀ CHỮ GỐC (đại từ 俺/僕/私/あたし/お前/貴様, kính ngữ -san/-kun/-chan/-senpai/-sama, -nim/-hyung/-oppa/-sunbae, sư huynh/tiền bối…) để chốt cặp xưng hô tiếng Việt tự nhiên nhất.');
-    p.push('2. Bảng [XƯNG HÔ] PHẢI ghi CẢ HAI CHIỀU (A → B và B → A) nếu hai nhân vật đối thoại với nhau, kèm trạng thái quan hệ (xa lạ / bạn học / cấp trên-cấp dưới / thân thiết / thù địch).');
+    p.push('PHƯƠNG PHÁP PHÂN TÍCH KÉP (HÌNH ẢNH × VĂN BẢN GỐC):');
+    p.push('1. TỪ HÌNH ẢNH: Quan sát hướng đuôi bóng thoại, hướng mắt nhìn, khoảng cách đứng, tư thế cúi đầu/ngẩng mặt, đồng phục/phù hiệu/vũ khí, độ tuổi ước lượng, giới tính, kiểu/màu tóc, vết sẹo/phụ kiện đặc trưng và sắc thái biểu cảm để xác định CHÍNH XÁC ai đang nói với ai — kể cả các khung không gọi tên.');
+    p.push('2. TỪ VĂN BẢN GỐC: Ghi lại CHỮ GỐC chính xác (kanji/kana + furigana nếu thấy, hangul, hanzi) của mọi tên riêng, chức danh, thuật ngữ, đại từ tự xưng (俺/僕/私/あたし/わし/拙者/自分/ウチ, 나/저/내, 我/吾/本座/老夫/朕…), đại từ/kính ngữ gọi đối phương (お前/君/貴様/あんた/てめぇ/-さん/-くん/-ちゃん/-様/-先輩/-先生/-殿, -님/-씨/-형/-오빠/-누나/-언니/-선배, sư huynh/tiền bối/đạo hữu…) và trợ từ cuối câu (~だぜ/~わ/~っす/~ですわ/~じゃ/~なのだ/~거든/~요…).');
+    p.push('3. MA TRẬN 2 CHIỀU: Mọi cặp giao tiếp A và B PHẢI tách riêng 2 dòng độc lập `A → B` và `B → A` (vì cấp trên nói với cấp dưới khác hẳn chiều ngược lại), kèm cả cách A nhắc tới C khi nói với B (ngôi thứ 3).');
     if (o.metaTruth) { p.push(''); p.push(o.metaTruth); }
-    if (o.genres) { p.push(''); p.push('ĐỊNH HƯỚNG THỂ LOẠI'); p.push(o.genres); }
-    if (o.notes) { p.push(''); p.push('YÊU CẦU RIÊNG'); p.push(o.notes); }
+    if (o.knownAnchors) { p.push(''); p.push(o.knownAnchors); }
+    if (o.genres) { p.push(''); p.push('ĐỊNH HƯỚNG THỂ LOẠI & GIỌNG DỊCH:'); p.push(o.genres); }
+    if (o.notes) { p.push(''); p.push('YÊU CẦU ĐẶC BIỆT CỦA NGƯỜI DÙNG:'); p.push(o.notes); }
     p.push('');
-    p.push('Xuất đúng các khối sau (không có dữ liệu ghi "(chưa có)"):');
-    p.push('[NHÂN VẬT] Tên gốc | Tên chuẩn dùng trong bản dịch | giới tính | tuổi/vẻ ngoài | vai trò/chức vụ | đặc điểm nhận dạng trên hình (tóc, mắt, trang phục)');
-    p.push('[XƯNG HÔ] A → B | A tự xưng | A gọi B | mức quan hệ & căn cứ (kính ngữ gốc + hành vi trên hình)');
-    p.push('[THUẬT NGỮ] Chữ gốc | loại (địa danh/tổ chức/chiêu thức/vật phẩm) | nghĩa | cách dịch đề xuất');
-    p.push('[BỐI CẢNH] Gạch đầu dòng ngắn về thời đại, địa điểm, hệ thống cấp bậc, quy tắc thế giới.');
-    p.push('[GIỌNG ĐIỆU] Nhân vật | khẩu khí riêng (lễ phép, cộc lốc, mỉa mai, nói lắp, khẩu hiệu cửa miệng…)');
-    p.push('[SỰ KIỆN] 3–5 gạch đầu dòng tóm tắt diễn biến cốt lõi và thay đổi quan hệ (nếu có) trong lô này.');
-    p.push('[BẪY DỊCH & THỂ LOẠI] Chơi chữ, hàm ý dễ dịch sai, quy ước SFX/kính ngữ, và thể loại nhận diện thêm.');
+    p.push('Xuất ĐẦY ĐỦ 7 khối dữ liệu theo đúng cấu trúc dưới đây (chỉ ghi "(không xuất hiện ở lô này)" nếu hoàn toàn trống):');
+    p.push('');
+    p.push('[1. HỒ SƠ NHÂN VẬT CHI TIẾT]');
+    p.push('Mỗi nhân vật 1 mục chi tiết:');
+    p.push('- Chữ gốc [Phiên âm/Furigana] → Tên chuẩn bản dịch | Cấp độ (Chính / Phụ quan trọng / Phụ) | Giới tính | Tuổi/Vẻ ngoài | Vai trò, phe phái, chức vụ');
+    p.push('  + Nhận dạng hình ảnh: kiểu & màu tóc, mắt, trang phục/đồng phục, phụ kiện/vết sẹo/dáng điệu đặc trưng (để nhìn khung tranh nhận ra ngay)');
+    p.push('  + Tính cách & động cơ thể hiện qua hành động/biểu cảm trong lô này');
+    p.push('  + Tự xưng gốc → Đại từ tự xưng tiếng Việt (khi bình thường / khi độc thoại nội tâm / khi tức giận hoặc trang trọng)');
+    p.push('  + Xuất hiện tại: (ghi tên trang)');
+    p.push('');
+    p.push('[2. MA TRẬN XƯNG HÔ 2 CHIỀU & NGÔI THỨ BA]');
+    p.push('- A → B | Tự xưng: "…" | Gọi B: "…" | Cách gọi tên/danh xưng B: "…" | Cách nhắc tới B với người thứ 3: "…" | Quan hệ & khoảng cách xã hội | Căn cứ (từ gốc + kính ngữ + cử chỉ/ánh mắt trên tranh) | Biến thể khi đổi cảm xúc (nếu có)');
+    p.push('- B → A | (ghi đầy đủ chiều ngược lại)');
+    p.push('');
+    p.push('[3. TỪ ĐIỂN THUẬT NGỮ, CHIÊU THỨC & TÊN RIÊNG]');
+    p.push('- Chữ gốc [Phiên âm / Hán–Việt] → Bản dịch đề xuất | Phân loại (Tổ chức / Địa danh / Hệ thống–Chiêu thức / Chức danh / Vật phẩm / Khái niệm) | Giải nghĩa chính xác trong ngữ cảnh truyện | Biến thể dễ dịch lệch cần tránh');
+    p.push('');
+    p.push('[4. BỐI CẢNH, THẾ GIỚI QUAN & CẤU TRÚC XÃ HỘI]');
+    p.push('- Thời đại, không gian/địa điểm, quy luật thế giới/hệ thống sức mạnh, tôn ti trật tự/lễ nghi xã hội ảnh hưởng trực tiếp tới lời thoại.');
+    p.push('');
+    p.push('[5. VÂN TAY GIỌNG ĐIỆU & BẢNG TRA MẶT CHỮ GỐC / SFX]');
+    p.push('- Khẩu khí từng nhân vật: độ dài câu, nhịp nói, mức lịch sự/thô ráp, trợ từ/khẩu ngữ cửa miệng, kiểu cười/thán từ, kèm 1 câu thoại mẫu ngắn trích & chuyển ngữ đúng chất nhân vật.');
+    p.push('- Cụm chữ gốc đặc trưng / kính ngữ / SFX nổi bật: `Chữ gốc [phiên âm] → Cách dịch/phiên âm tiếng Việt chuẩn`.');
+    p.push('');
+    p.push('[6. DÒNG THỜI GIAN SỰ KIỆN & BIẾN ĐỘNG QUAN HỆ]');
+    p.push('- Tóm tắt chi tiết diễn biến theo trình tự trang trong lô này (ghi rõ mốc chương/trang), các manh mối/bí mật được tiết lộ, và bất kỳ bước ngoặt tâm lý/quan hệ nào.');
+    p.push('');
+    p.push('[7. NGÔI KỂ DẪN CHUYỆN & BẪY DỊCH THUẬT]');
+    p.push('- Xác định khung dẫn chuyện (narration box / chữ nổi ngoài bóng) là lời người kể ngôi thứ 3 khách quan hay hồi tưởng ngôi thứ 1 của nhân vật nào (tự xưng là gì).');
+    p.push('- Cảnh báo chơi chữ, ẩn dụ, từ đa nghĩa, câu bỏ lửng chủ ngữ, hoặc cặp kanji/tên nhân vật dễ nhìn nhầm mặt chữ.');
     return p.join('\n');
   }
 
+  function condenseGroupPrompt(groupNo, totalGroups, rawGroupText, dst) {
+    const outLang = dst === 'en' ? 'English' : 'tiếng Việt';
+    return [
+      `Bạn là Biên tập viên hợp nhất dữ liệu Hồ sơ Ngữ cảnh (Nhóm lô ${groupNo}/${totalGroups}).`,
+      'Nhiệm vụ: GỘP KHÔNG MẤT DỮ LIỆU toàn bộ các lô phân tích dưới đây thành một bản tổng hợp trung gian cực kỳ chi tiết theo đúng 7 mục (`[1. HỒ SƠ NHÂN VẬT CHI TIẾT]` → `[7. NGÔI KỂ DẪN CHUYỆN & BẪY DỊCH THUẬT]`).',
+      'QUY TẮC TUYỆT ĐỐI:',
+      '- KHÔNG ĐƯỢC LƯỢC BỎ bất kỳ nhân vật nào (kể cả nhân vật phụ), cặp xưng hô A → B / B → A nào, chữ gốc, thuật ngữ, SFX hay mốc sự kiện nào.',
+      '- Chỉ gộp các dòng trùng lặp của cùng 1 nhân vật/thuật ngữ lại với nhau để thông tin dày và đầy đủ hơn (giữ toàn bộ đặc điểm ngoại hình, tự xưng gốc, câu mẫu, mốc trang/chương).',
+      `- Viết bằng ${outLang}, văn bản thuần, không bọc trong \`\`\`.`,
+      '',
+      rawGroupText
+    ].join('\n');
+  }
+
   function mergePrompt(o) {
+    const outLang = o.dst === 'en' ? 'tiếng Anh (English)' : 'tiếng Việt';
     const p = [];
-    p.push('Bạn là Tổng biên tập quản lý Hồ sơ Ngữ cảnh (Bible) cho dự án dịch truyện tranh.');
-    p.push('NGUYÊN TẮC BẤT DI BẤT DỊCH:');
-    p.push('1. CHỈ ĐƯỢC CỘNG DỒN & LÀM GIÀU: Tuyệt đối KHÔNG xoá, KHÔNG lược bỏ nhân vật, cặp xưng hô hay thuật ngữ đã có trong HỒ SƠ CŨ.');
-    p.push('2. Nếu quan hệ nhân vật tiến triển ở chương mới (ví dụ từ xa lạ chuyển sang thân thiết đổi xưng hô), giữ xưng hô cũ và ghi rõ mốc chuyển đổi `[CẬP NHẬT ' + o.rangeLabel + ']`.');
-    p.push('3. Nếu có BẢNG NHÂN VẬT CHÍNH CHỦ, ưu tiên tuyệt đối chính tả tên chuẩn Romaji/Việt và giới tính đã xác thực.');
-    p.push('4. Mọi thông tin mới thêm gắn nhãn `[MỚI ' + o.rangeLabel + ']` ở cuối dòng nếu đang cộng dồn vào hồ sơ cũ.');
+    p.push('Bạn là Tổng Biên Tập tối cao phụ trách xây dựng HỒ SƠ NGỮ CẢNH TOÀN DIỆN (Master Translation Bible 8 Phần) cho nhóm dịch truyện tranh chuyên nghiệp.');
+    p.push('Mục tiêu: Tạo ra một bản Hồ sơ Ngữ cảnh CHUYÊN SÂU, CHI TIẾT ĐẾN TỪNG MẶT CHỮ GỐC, NGOẠI HÌNH NHẬN DẠNG, MA TRẬN XƯNG HÔ 2 CHIỀU VÀ VÂN TAY KHẨU KHÍ để bất kỳ dịch giả hay AI dịch thuật nào đọc vào cũng dịch đúng 100% tên riêng, xưng hô và giọng nhân vật qua hàng trăm chương.');
     p.push('');
-    p.push('Xuất TOÀN BỘ hồ sơ hoàn chỉnh theo ĐÚNG 8 tiêu đề dưới đây (giữ nguyên từng chữ tiêu đề):');
+    p.push('NGUYÊN TẮC BẤT KHẢ XÂM PHẠM:');
+    p.push('1. BẢO TOÀN & CỘNG DỒN 100%: Nếu có HỒ SƠ NỀN CŨ, tuyệt đối KHÔNG xoá, KHÔNG rút gọn, KHÔNG làm mất bất kỳ nhân vật, cặp xưng hô, thuật ngữ, mốc cốt truyện hay quy ước nào đã có. Chỉ làm giàu thêm và bổ sung dữ kiện mới.');
+    p.push('2. THEO DÕI TIẾN TRIỂN QUAN HỆ: Nếu quan hệ/xưng hô thay đổi ở chương mới (VD: từ xa lạ chuyển sang thân thiết, hoặc phản bội/tức giận), GIỮ NGUYÊN quy tắc cũ và ghi thêm nhánh `[CẬP NHẬT ' + o.rangeLabel + ']` kèm điều kiện/mốc chương chuyển đổi.');
+    p.push('3. QUY TẮC VÀNG VỀ CHỮ GỐC: Mọi tên nhân vật, thuật ngữ, địa danh, tổ chức, chiêu thức, kính ngữ đều PHẢI ghi kèm CHỮ GỐC đứng trước theo mẫu: `Chữ gốc [Phiên âm] → Bản dịch chuẩn` (nếu có dữ liệu chính chủ, ưu tiên tuyệt đối chính tả tên chuẩn và giới tính chính chủ).');
+    p.push('4. ĐỘ CHI TIẾT TỐI ĐA: Viết đầy đủ, rõ ràng, có phân nhóm mạch lạc; tuyệt đối KHÔNG viết tóm lược sơ sài vài dòng cho qua chuyện. Nếu đang cộng dồn vào hồ sơ cũ, gắn nhãn `[MỚI ' + o.rangeLabel + ']` cho mục mới phát sinh.');
+    p.push('');
+    p.push('BẮT BUỘC XUẤT ĐÚNG 8 TIÊU ĐỀ LỚN DƯỚI ĐÂY (giữ nguyên chính xác từng chữ tiêu đề, không bọc toàn bài trong ```):');
     SECTIONS.forEach((s) => p.push(s));
     p.push('');
-    p.push('Chuẩn định dạng từng phần:');
-    p.push('• PHẦN 1: Tên gốc, tên dịch, tác giả/quốc gia (nếu biết), tóm tắt cốt truyện tích luỹ qua các chương đã quét.');
-    p.push('• PHẦN 2: Thể loại chính/phụ, nhịp câu, mức Hán–Việt/khẩu ngữ, quy tắc xử lý kính ngữ & SFX.');
-    p.push('• PHẦN 3: Mỗi dòng 1 nhân vật: `Tên gốc | Tên bản dịch | giới tính | tuổi | vai trò | đặc điểm nhận dạng trên trang vẽ`.');
-    p.push('• PHẦN 4: Bảng xưng hô 2 chiều đầy đủ mọi cặp đã giao tiếp: `A → B | tự xưng: … | gọi B: … | bối cảnh/căn cứ` (và dòng `B → A` tương ứng). Ghi rõ xưng hô khi độc thoại nội tâm của từng nhân vật chính.');
-    p.push('• PHẦN 5: `Chữ gốc | Phân loại | Cách dịch thống nhất | Ghi chú`.');
-    p.push('• PHẦN 6: Bối cảnh thế giới, phe phái, địa danh, hệ thống sức mạnh/cấp bậc.');
-    p.push('• PHẦN 7: Giọng điệu đặc trưng từng nhân vật để người dịch đọc lên phân biệt được ngay ai đang nói.');
-    p.push('• PHẦN 8: Lưu ý dịch thuật, bẫy từ đa nghĩa, quy ước viết hoa, các điểm cần nhất quán.');
-    p.push('Viết bằng ' + (o.dst === 'en' ? 'tiếng Anh' : 'tiếng Việt') + ', văn bản thuần rõ ràng, KHÔNG bọc trong ```.');
+    p.push('YÊU CẦU CHI TIẾT BẮT BUỘC CHO TỪNG PHẦN:');
+    p.push('');
+    p.push('• PHẦN 1 — TỔNG QUAN TÁC PHẨM:');
+    p.push('  - Thông tin định danh: Tên gốc | Phiên âm/Tên tiếng Anh | Tên tiếng Việt thống nhất | Quốc gia/Tác giả (nếu biết) | Phạm vi chương đã quét.');
+    p.push('  - Tiền đề cốt truyện, mâu thuẫn trung tâm, bầu không khí chủ đạo và ngôi kể của khung dẫn chuyện (narration box là người kể ngôi thứ 3 hay lời hồi tưởng ngôi thứ 1 của ai, tự xưng gì).');
+    p.push('  - DÒNG THỜI GIAN DIỄN BIẾN TÍCH LUỸ THEO CHƯƠNG: Tóm tắt mạch sự kiện, nút thắt và biến chuyển quan hệ theo trình tự từng chương/nhóm trang đã quét.');
+    p.push('');
+    p.push('• PHẦN 2 — THỂ LOẠI & ĐỊNH HƯỚNG VĂN PHONG:');
+    p.push('  - Phân tích thể loại chính & thể loại phụ: chỉ rõ nhịp câu, độ dài câu theo kích thước bóng thoại, tỷ lệ từ thuần Việt vs Hán–Việt, độ đời thường/trang trọng.');
+    p.push('  - Phân tách rõ 3 thanh điệu: (a) Bóng thoại thường, (b) Bóng suy nghĩ/độc thoại nội tâm, (c) Khung chữ dẫn chuyện vuông / chữ nổi trên nền tranh.');
+    p.push('  - Chốt 8–12 "LUẬT VĂN PHONG CỐT LÕI CỦA BỘ TRUYỆN NÀY" (những từ/cấu trúc nên dùng và cấm kỵ).');
+    p.push('');
+    p.push('• PHẦN 3 — DANH SÁCH NHÂN VẬT:');
+    p.push('  - Phân thành các nhóm `[A. NHÂN VẬT CHÍNH]`, `[B. NHÂN VẬT PHỤ QUAN TRỌNG]`, `[C. NHÂN VẬT PHỤ / QUẦN CHÚNG]`.');
+    p.push('  - Với mỗi nhân vật chính & phụ quan trọng, trình bày đầy đủ:');
+    p.push('    `Chữ gốc [Phiên âm] | Tên chuẩn bản dịch | Giới tính | Tuổi/Vẻ ngoài | Vai trò, chức vụ, phe phái | Đặc điểm nhận dạng trên tranh (kiểu/màu tóc, mắt, trang phục/phù hiệu, vết sẹo/phụ kiện, dáng vẻ)`');
+    p.push('    + Biệt danh / danh hiệu / cách gọi tắt (kèm chữ gốc).');
+    p.push('    + Tính cách cốt lõi, động cơ, mối liên hệ chính & mốc xuất hiện.');
+    p.push('    + Đại từ tự xưng gốc → Đại từ tự xưng tiếng Việt mặc định (khi giao tiếp thường / khi độc thoại nội tâm / khi nổi giận hoặc nghi thức).');
+    p.push('');
+    p.push('• PHẦN 4 — BẢNG XƯNG HÔ THEO CẶP:');
+    p.push('  - BẮT BUỘC ghi đủ HAI CHIỀU RIÊNG BIỆT (`A → B` và `B → A`) cho mọi cặp nhân vật có tương tác:');
+    p.push('    `A → B | Tự xưng: … | Gọi B: … | Cách gọi tên/danh xưng: … | Nhắc tới B với người thứ 3: … | Quan hệ & sắc thái | Căn cứ gốc (đại từ + kính ngữ + cử chỉ trên tranh) | Điều kiện đổi cặp (khi tức giận / trước đám đông / thân mật riêng tư)`');
+    p.push('  - Kèm mục `[QUY TẮC XƯNG HÔ MẶC ĐỊNH]` cho từng nhân vật chính khi gặp người lạ, lớn tuổi hơn, nhỏ tuổi hơn, cấp trên, đám đông.');
+    p.push('');
+    p.push('• PHẦN 5 — THUẬT NGỮ & TÊN RIÊNG:');
+    p.push('  - Phân nhóm rõ ràng: (1) Tổ chức & Phe phái, (2) Địa danh & Kiến trúc, (3) Hệ thống sức mạnh / Kỹ năng / Chiêu thức, (4) Chức danh & Cấp bậc, (5) Vật phẩm & Khái niệm đặc thù.');
+    p.push('  - Định dạng từng dòng: `Chữ gốc [Phiên âm / Hán–Việt] | Phân loại | Cách dịch thống nhất | Giải nghĩa & quy chú (kèm biến thể cấm dùng)`.');
+    p.push('');
+    p.push('• PHẦN 6 — BỐI CẢNH & THẾ GIỚI QUAN:');
+    p.push('  - Bối cảnh thời đại, địa lý, cơ chế vận hành thế giới/phép thuật/công nghệ, cấu trúc quyền lực – giai cấp – văn hoá xã hội và ảnh hưởng của chúng lên nghi thức giao tiếp.');
+    p.push('');
+    p.push('• PHẦN 7 — GIỌNG ĐIỆU RIÊNG TỪNG NHÂN VẬT:');
+    p.push('  - `[7A. VÂN TAY KHẨU KHÍ TỪNG NHÂN VẬT]`: Mô tả sâu nhịp câu, mức lịch sự/cộc lốc/mỉa mai, tật ngôn ngữ, câu cửa miệng, trợ từ cuối câu, tiếng cười/thán từ của từng nhân vật — KÈM 1–2 câu thoại mẫu đúng giọng để dịch giả phân biệt ngay ai đang nói.');
+    p.push('  - `[7B. BẢNG TRA NHANH MẶT CHỮ GỐC, KÍNH NGỮ & SFX]`: Danh sách cụm từ gốc hay lặp, quy tắc chuyển kính ngữ gốc sang tiếng Việt, và bảng SFX đặc trưng (`Chữ gốc → SFX tiếng Việt`).');
+    p.push('');
+    p.push('• PHẦN 8 — LƯU Ý DỊCH THUẬT:');
+    p.push('  - Các cặp chữ gốc/tên nhân vật dễ nhìn nhầm mặt chữ; các bẫy từ đa nghĩa, chơi chữ, ẩn dụ văn hoá xuất hiện trong truyện và phương án xử lý.');
+    p.push('  - Quy ước trình bày thống nhất: dấu câu (`…`, `!?`, `—`), xử lý dấu ngân giọng `〜`, viết hoa danh từ riêng, số đếm/đơn vị, và checklist soát lỗi trước khi xuất bản.');
+    p.push('');
+    p.push(`Ngôn ngữ trình bày toàn bộ hồ sơ: ${outLang} chuẩn xác, sắc sảo, rõ ràng.`);
     p.push('');
     if (o.metaTruth) { p.push(o.metaTruth); p.push(''); }
-    if (o.base) { p.push('===== HỒ SƠ CŨ (PHẢI BẢO TOÀN 100% DỮ KIỆN) ====='); p.push(o.base); p.push('===== HẾT HỒ SƠ CŨ ====='); p.push(''); }
-    if (o.fresh) { p.push('===== DỮ LIỆU MỚI TRÍCH TỪ CÁC LÔ ẢNH ====='); p.push(o.fresh); p.push('===== HẾT DỮ LIỆU MỚI ====='); }
-    if (o.genres) { p.push(''); p.push('ĐỊNH HƯỚNG THỂ LOẠI'); p.push(o.genres); }
-    if (o.notes) { p.push(''); p.push('YÊU CẦU RIÊNG CỦA NGƯỜI DÙNG'); p.push(o.notes); }
-    if (o.series) { p.push(''); p.push('Tên tác phẩm: ' + o.series + ' (' + o.rangeLabel + ')'); }
+    if (o.base) { p.push('===== HỒ SƠ NỀN CŨ (BẤT KHẢ XÂM PHẠM — PHẢI BẢO TOÀN 100% MỌI DỮ KIỆN) ====='); p.push(o.base); p.push('===== HẾT HỒ SƠ NỀN CŨ ====='); p.push(''); }
+    if (o.fresh) { p.push('===== DỮ LIỆU PHÂN TÍCH MỚI TỪ CÁC LÔ TRANG TRUYỆN ====='); p.push(o.fresh); p.push('===== HẾT DỮ LIỆU PHÂN TÍCH MỚI ====='); }
+    if (o.genres) { p.push(''); p.push('ĐỊNH HƯỚNG THỂ LOẠI & VĂN PHONG:'); p.push(o.genres); }
+    if (o.notes) { p.push(''); p.push('YÊU CẦU RIÊNG CỦA NGƯỜI DÙNG:'); p.push(o.notes); }
+    if (o.series) { p.push(''); p.push('Tác phẩm: ' + o.series + ' (' + o.rangeLabel + ')'); }
     return p.join('\n');
   }
 
@@ -403,12 +496,12 @@
     if (!clean) return [];
     const idxs = [];
     SECTIONS.forEach((title, i) => {
-      const re = new RegExp(`^\\s*(?:#+\\s*)?PHẦN\\s*${i + 1}\\s*[—–\\-:].*$`, 'im');
+      const re = new RegExp(`^\\s*(?:#+\\s*)?PHẦN\\s*${i + 1}\\s*[—–\\-:.].*$`, 'im');
       const m = re.exec(clean);
       if (m) idxs.push({ i, title, pos: m.index, headEnd: m.index + m[0].length });
     });
     idxs.sort((a, b) => a.pos - b.pos);
-    if (!idxs.length) return [{ title: 'NỘI DUNG HỒ SƠ', body: clean }];
+    if (!idxs.length) return [{ title: 'NỘI DUNG HỒ SƠ NGỮ CẢNH', body: clean }];
     return idxs.map((it, k) => ({
       title: it.title,
       body: clean.slice(it.headEnd, k + 1 < idxs.length ? idxs[k + 1].pos : clean.length).trim()
@@ -420,20 +513,20 @@
     const cardsBox = $('c-cards'), metricsBox = $('c-metrics');
     const q = ($('c-sec-filter').value || '').trim().toLowerCase();
     if (!text) {
-      cardsBox.innerHTML = '<div class="vbs-hint" style="padding:10px 2px">Chưa có hồ sơ ngữ cảnh. Hãy nạp ảnh chương truyện (hoặc Tra cứu chính chủ) rồi bấm ▶ Tạo hồ sơ ngữ cảnh 8 phần.</div>';
+      cardsBox.innerHTML = '<div class="vbs-hint" style="padding:10px 2px">Chưa có hồ sơ ngữ cảnh ở khung hiển thị. Hãy nạp ảnh chương truyện (hoặc Tra cứu chính chủ / Chọn file nền rồi bấm <b>👁 Xem ở mục 5</b>) và bấm ▶ Tạo hồ sơ ngữ cảnh 8 phần.</div>';
       metricsBox.innerHTML = '';
       return;
     }
     const secs = parseSections(text);
     const getSec = (prefix) => (secs.find((s) => s.title.startsWith(prefix)) || {}).body || '';
-    const charLines = getSec('PHẦN 3').split('\n').filter((l) => l.includes('|')).length;
+    const charLines = getSec('PHẦN 3').split('\n').filter((l) => /\||→/.test(l)).length;
     const pairLines = getSec('PHẦN 4').split('\n').filter((l) => /→|->/.test(l)).length;
-    const termLines = getSec('PHẦN 5').split('\n').filter((l) => l.includes('|')).length;
+    const termLines = getSec('PHẦN 5').split('\n').filter((l) => /\||→/.test(l)).length;
     const ok8 = secs.length >= 8;
 
     metricsBox.innerHTML =
-      `<span class="vx-chip ${ok8 ? 'ok' : 'warn'}">${secs.length}/8 phần chuẩn</span>` +
-      `<span class="vx-chip">👤 ~${charLines} dòng nhân vật</span>` +
+      `<span class="vx-chip ${ok8 ? 'ok' : 'warn'}">${ok8 ? '8/8 phần chuẩn' : secs.length + ' phần'}</span>` +
+      `<span class="vx-chip">👤 ~${charLines} mục nhân vật</span>` +
       `<span class="vx-chip">💬 ~${pairLines} chiều xưng hô</span>` +
       `<span class="vx-chip">📖 ~${termLines} thuật ngữ</span>` +
       `<span class="vx-chip">${text.length.toLocaleString('vi-VN')} ký tự</span>`;
@@ -464,7 +557,7 @@
   $('c-sec-filter').addEventListener('input', renderOutputInspector);
   $('c-out').addEventListener('input', () => { if (S.viewMode === 'cards') renderOutputInspector(); });
 
-  /* ------------------------- Đồng bộ sang Trang chính ------------------------- */
+  /* ------------------------- Đồng bộ sang Trang chính & Dịch hàng loạt ------------------------- */
   function syncToMainTranslator(text, seriesName, rangeLabel) {
     VB.ctx.set(text);
     try {
@@ -494,15 +587,17 @@
     btn.hidden = !(ck && ck.sig && ck.results && Object.keys(ck.results).length && S.pages.length);
   }
 
-  /* ------------------------- Chạy phân tích song song ------------------------- */
+  /* ------------------------- Chạy phân tích song song & tổng hợp đa tầng ------------------------- */
   async function run(useResume) {
     if (S.running) return;
     const metaTruth = buildMetaGroundTruth();
-    if (!S.pages.length && !metaTruth) {
-      alert('Hãy nạp ảnh chương truyện hoặc bấm "🔎 Tra cứu chính chủ" ở mục 2 trước.');
+    const hasBaseOnly = !!(S.base && $('c-accum').checked);
+    if (!S.pages.length && !metaTruth && !hasBaseOnly) {
+      alert('Hãy nạp ảnh chương truyện, bấm "🔎 Tra cứu chính chủ" ở mục 2, hoặc chọn file ngữ cảnh nền ở mục 3 trước.');
       return;
     }
     if (!VB.keys.load().length) { VB.keyModal(); return; }
+    VB.keys.reset();
 
     const cfg = {
       model: $('c-model').value,
@@ -517,168 +612,270 @@
       accum: $('c-accum').checked,
       autoApply: $('c-autoapply').checked
     };
-    const series = $('c-series').value.trim() || (S.meta && (S.meta.title.english || S.meta.title.romaji)) || 'Tác phẩm';
+    const series = $('c-series').value.trim()
+      || (S.meta && (S.meta.title.english || S.meta.title.romaji))
+      || (S.baseName ? S.baseName.replace(/\.(txt|md|docx|json|csv)$/i, '') : '')
+      || 'Tác phẩm';
     const range = $('c-range').value.trim() || guessRange() || 'mới';
     const genres = genreBlock(), notes = $('c-notes').value.trim();
+    const base = cfg.accum ? (S.base || '') : '';
+    const knownAnchors = base ? extractBaseAnchors(base, 4500) : '';
 
     S.running = true; S.abort = new AbortController();
     $('c-start').disabled = true; $('c-resume').hidden = true; $('c-stop').disabled = false;
     setProg(2);
     const t0 = performance.now();
 
-    try { await VB.models.discover(); } catch (e) { log('Không làm mới được danh sách model: ' + e.message, 'warn'); }
+    try {
+      try { await VB.models.discover(); } catch (e) { log('Không làm mới được danh sách model: ' + e.message, 'warn'); }
 
-    const resultsByBatch = {};
-    let batches = [];
+      const resultsByBatch = {};
+      let batches = [];
 
-    if (S.pages.length) {
-      setStatus('Đang lọc & chọn trang thông minh…');
-      const pages = await selectCandidatePages(cfg.sample);
-      for (let i = 0; i < pages.length; i += cfg.size) batches.push(pages.slice(i, i + cfg.size));
-      if (cfg.maxB && batches.length > cfg.maxB) {
-        const step = batches.length / cfg.maxB, picked = [];
-        for (let i = 0; i < cfg.maxB; i++) picked.push(batches[Math.floor(i * step)]);
-        batches = picked;
-        log(`Giới hạn ${cfg.maxB} lô — lấy mẫu rải đều toàn bộ truyện.`, 'warn');
-      }
-
-      const sig = `${series}|${pages.length}|${cfg.size}|${cfg.sample}`;
-      const ck = useResume ? readCkpt() : null;
-      if (ck && ck.sig === sig && ck.results) {
-        Object.assign(resultsByBatch, ck.results);
-        log(`Khôi phục ${Object.keys(resultsByBatch).length}/${batches.length} lô đã quét trước đó.`, 'ok');
-      } else {
-        clearCkpt();
-      }
-
-      const workerCount = Math.min(cfg.conc, batches.length);
-      log(`Bắt đầu quét: ${pages.length} trang → ${batches.length} lô · ${workerCount} luồng song song · model ${cfg.model}`);
-
-      let cursor = 0, finished = Object.keys(resultsByBatch).length, fatalErr = null;
-
-      async function worker(wid) {
-        if (wid > 0) await sleep(wid * 160);
-        while (!S.abort.signal.aborted && !fatalErr) {
-          const idx = cursor++;
-          if (idx >= batches.length) break;
-          if (resultsByBatch[idx]) continue;
-          const b = batches[idx];
-          setStatus(`Đang phân tích song song: xong ${finished}/${batches.length} lô (đang xử lý lô #${idx + 1})…`);
-          try {
-            // Mã hoá song song tất cả trang của lô này
-            const encoded = await Promise.all(b.map((p) => VB.img.parts(p.blob, cfg.width, false)));
-            const parts = [{
-              text: extractPrompt({
-                count: b.length, batch: idx + 1, total: batches.length,
-                firstPage: b[0].name, lastPage: b[b.length - 1].name,
-                src: cfg.src, dst: cfg.dst, genres, notes, metaTruth
-              })
-            }];
-            encoded.forEach((arr) => parts.push({ inline_data: { mime_type: arr.mime || 'image/jpeg', data: arr[0] } }));
-
-            const r = await VB.gemini.call(cfg.model, parts, {
-              signal: S.abort.signal, maxTokens: 4096, fast: true,
-              onNote: (m) => log(`[Lô ${idx + 1}] ${m}`, 'warn')
-            });
-            resultsByBatch[idx] = `----- LÔ ${idx + 1} (${b[0].name} → ${b[b.length - 1].name}) -----\n${r.text}`;
-            finished++;
-            saveCkpt({ sig, results: resultsByBatch });
-            setProg(5 + (finished / batches.length) * 80);
-            log(`✓ Lô ${idx + 1}/${batches.length} xong (${r.text.length} ký tự · ${r.model})`, 'ok');
-          } catch (e) {
-            const msg = String(e.message || e);
-            if (S.abort.signal.aborted || msg.includes('Đã dừng')) break;
-            log(`✘ Lô ${idx + 1} lỗi: ${msg}`, 'bad');
-            if (/Không còn API key/.test(msg)) { fatalErr = msg; break; }
-          }
-          if (cfg.delay && !S.abort.signal.aborted) await sleep(cfg.delay);
+      if (S.pages.length) {
+        setStatus('Đang lọc & chọn trang thông minh…');
+        const pages = await selectCandidatePages(cfg.sample);
+        for (let i = 0; i < pages.length; i += cfg.size) batches.push(pages.slice(i, i + cfg.size));
+        if (cfg.maxB && batches.length > cfg.maxB) {
+          const step = batches.length / cfg.maxB, picked = [];
+          for (let i = 0; i < cfg.maxB; i++) picked.push(batches[Math.floor(i * step)]);
+          batches = picked;
+          log(`Giới hạn ${cfg.maxB} lô — lấy mẫu rải đều toàn bộ truyện.`, 'warn');
         }
-      }
 
-      await Promise.all(Array.from({ length: workerCount }, (_, w) => worker(w)));
-      if (fatalErr) alert('Dừng sớm do hết API key khả dụng:\n' + fatalErr);
-    } else {
-      log('Chế độ không ảnh: dựng khung hồ sơ ngữ cảnh 8 phần từ dữ liệu chính chủ đã tra cứu…', 'ok');
-      setProg(60);
-    }
-
-    const orderedFresh = Object.keys(resultsByBatch)
-      .map(Number).sort((a, b) => a - b)
-      .map((k) => resultsByBatch[k]);
-
-    if ((orderedFresh.length || (!S.pages.length && metaTruth)) && !S.abort.signal.aborted) {
-      setStatus('Đang tổng hợp & kiểm định hồ sơ ngữ cảnh 8 phần…');
-      setProg(88);
-      log(`Tổng hợp ${orderedFresh.length ? orderedFresh.length + ' lô ảnh' : 'dữ liệu chính chủ'} thành hồ sơ 8 phần…`);
-      const base = cfg.accum ? (S.base || '') : '';
-      try {
-        const r = await VB.gemini.call(cfg.model, [{
-          text: mergePrompt({
-            base, fresh: orderedFresh.join('\n\n'), genres, notes, series,
-            dst: cfg.dst, rangeLabel: 'CHƯƠNG ' + range, metaTruth
-          })
-        }], { signal: S.abort.signal, maxTokens: 8192, temperature: 0.2, onNote: (m) => log(m, 'warn') });
-
-        let final = r.text.replace(/^```[a-z]*\n?|```$/gm, '').trim();
-        if (base && final.length < base.length * 0.85) {
-          log('Bản gộp ngắn hơn hồ sơ cũ — kích hoạt bảo hiểm chống mất dữ liệu, nối bổ sung vào cuối hồ sơ cũ.', 'warn');
-          final = base + `\n\n===== [BỔ SUNG CHƯƠNG ${range}] =====\n` + final;
-        }
-        $('c-out').value = final;
-        const sec = ((performance.now() - t0) / 1000).toFixed(1);
-        $('c-outinfo').textContent = `${final.length.toLocaleString('vi-VN')} ký tự · ${series} (${range}) · hoàn tất trong ${sec}s`;
-        renderOutputInspector();
-        clearCkpt();
-
-        if (cfg.autoApply) {
-          syncToMainTranslator(final, series, range);
-          const libName = `${series} ${range}`.trim();
-          VB.ctx.libSave(libName, final);
-          refreshLib();
-          log(`Hoàn tất trong ${sec}s — đã tự động lưu thư viện & kích hoạt cho Trang chính + Dịch hàng loạt.`, 'ok');
+        const sig = `v4|${series}|${pages.length}|${cfg.size}|${cfg.sample}`;
+        const ck = useResume ? readCkpt() : null;
+        if (ck && ck.sig === sig && ck.results) {
+          Object.assign(resultsByBatch, ck.results);
+          log(`Khôi phục ${Object.keys(resultsByBatch).length}/${batches.length} lô đã quét trước đó.`, 'ok');
         } else {
-          log(`Hoàn tất trong ${sec}s.`, 'ok');
+          clearCkpt();
         }
-      } catch (e) {
-        log('Lỗi tổng hợp: ' + e.message, 'bad');
-        $('c-out').value = (S.base ? S.base + '\n\n' : '') + '===== DỮ LIỆU THÔ ĐÃ TRÍCH TỪ CÁC LÔ =====\n' + orderedFresh.join('\n\n');
-        renderOutputInspector();
-      }
-    }
 
-    S.running = false; setProg(100);
-    $('c-start').disabled = false; $('c-stop').disabled = true;
-    updateResumeBtn();
-    setStatus(S.abort.signal.aborted ? 'Đã dừng (có thể bấm Tiếp tục từ lô dở).' : 'Hoàn tất — kiểm tra thẻ 8 phần ở mục 5.');
+        const workerCount = Math.min(cfg.conc, batches.length);
+        log(`Bắt đầu phân tích chuyên sâu: ${pages.length} trang → ${batches.length} lô · ${workerCount} luồng · model ${cfg.model}`);
+
+        let cursor = 0, finished = Object.keys(resultsByBatch).length, fatalErr = null;
+
+        async function worker(wid) {
+          if (wid > 0) await sleep(wid * 150, S.abort.signal);
+          while (!S.abort.signal.aborted && !fatalErr) {
+            const idx = cursor++;
+            if (idx >= batches.length) break;
+            if (resultsByBatch[idx]) continue;
+            const b = batches[idx];
+            setStatus(`Đang giải phẫu trang truyện: xong ${finished}/${batches.length} lô (đang quét lô #${idx + 1})…`);
+            try {
+              const encoded = await Promise.all(b.map((p) => VB.img.parts(p.blob, cfg.width, false)));
+              const parts = [{
+                text: extractPrompt({
+                  count: b.length, batch: idx + 1, total: batches.length,
+                  firstPage: b[0].name, lastPage: b[b.length - 1].name,
+                  src: cfg.src, dst: cfg.dst, genres, notes, metaTruth, knownAnchors
+                })
+              }];
+              encoded.forEach((arr) => parts.push({ inline_data: { mime_type: arr.mime || 'image/webp', data: arr[0] } }));
+
+              const r = await VB.gemini.call(cfg.model, parts, {
+                signal: S.abort.signal, maxTokens: 8192, temperature: 0.2, fast: true, timeoutMs: 85000,
+                onNote: (m) => log(`[Lô ${idx + 1}] ${m}`, 'warn')
+              });
+              resultsByBatch[idx] = `----- LÔ ${idx + 1} (${b[0].name} → ${b[b.length - 1].name}) -----\n${r.text}`;
+              finished++;
+              saveCkpt({ sig, results: resultsByBatch });
+              setProg(5 + (finished / batches.length) * 74);
+              log(`✓ Lô ${idx + 1}/${batches.length} hoàn tất (${r.text.length.toLocaleString('vi-VN')} ký tự · ${r.model})`, 'ok');
+            } catch (e) {
+              const msg = String(e.message || e);
+              if (S.abort.signal.aborted || msg.includes('Đã dừng')) break;
+              log(`✘ Lô ${idx + 1} lỗi: ${msg}`, 'bad');
+              if (/Không còn API key|Key không hợp lệ/.test(msg)) { fatalErr = msg; break; }
+            }
+            if (cfg.delay && !S.abort.signal.aborted && cursor < batches.length) await sleep(cfg.delay, S.abort.signal);
+          }
+        }
+
+        await Promise.all(Array.from({ length: workerCount }, (_, w) => worker(w)));
+        if (fatalErr) alert('Dừng sớm do hết API key khả dụng:\n' + fatalErr);
+      } else {
+        log('Chế độ chuẩn hoá / dựng khung không cần ảnh: tổng hợp từ dữ liệu chính chủ & hồ sơ nền…', 'ok');
+        setProg(65);
+      }
+
+      let orderedFresh = Object.keys(resultsByBatch)
+        .map(Number).sort((a, b) => a - b)
+        .map((k) => resultsByBatch[k]);
+
+      // Tầng 1.5: Nếu số lô nhiều (> 8 lô), gom nhóm trung gian song song để giữ 100% chi tiết từ các chương đầu
+      if (orderedFresh.length > 8 && !S.abort.signal.aborted) {
+        const GROUP_SZ = 6;
+        const groups = [];
+        for (let i = 0; i < orderedFresh.length; i += GROUP_SZ) groups.push(orderedFresh.slice(i, i + GROUP_SZ));
+        setStatus(`Đang hợp nhất trung gian ${orderedFresh.length} lô thành ${groups.length} cụm chi tiết cao…`);
+        setProg(82);
+        log(`Kích hoạt hợp nhất đa tầng (${groups.length} cụm song song) để không rơi rớt nhân vật phụ & thuật ngữ…`, 'ok');
+        const condensed = new Array(groups.length);
+        let gCur = 0;
+        const gConc = Math.min(cfg.conc, groups.length);
+        await Promise.all(Array.from({ length: gConc }, async () => {
+          while (!S.abort.signal.aborted) {
+            const gi = gCur++;
+            if (gi >= groups.length) break;
+            try {
+              const gr = await VB.gemini.call(cfg.model, [{
+                text: condenseGroupPrompt(gi + 1, groups.length, groups[gi].join('\n\n'), cfg.dst)
+              }], {
+                signal: S.abort.signal, maxTokens: 12288, temperature: 0.15, timeoutMs: 95000,
+                onNote: (m) => log(`[Cụm ${gi + 1}] ${m}`, 'warn')
+              });
+              condensed[gi] = `===== CỤM TỔNG HỢP ${gi + 1}/${groups.length} =====\n${gr.text}`;
+              log(`✓ Cụm ${gi + 1}/${groups.length} xong (${gr.text.length.toLocaleString('vi-VN')} ký tự)`, 'ok');
+            } catch (e) {
+              condensed[gi] = groups[gi].join('\n\n');
+              log(`Cụm ${gi + 1} giữ nguyên dữ liệu thô (${e.message})`, 'warn');
+            }
+          }
+        }));
+        orderedFresh = condensed.filter(Boolean);
+      }
+
+      if ((orderedFresh.length || (!S.pages.length && (metaTruth || hasBaseOnly))) && !S.abort.signal.aborted) {
+        setStatus('Đang biên soạn Hồ sơ Ngữ cảnh 8 phần chuyên sâu…');
+        setProg(90);
+        log(`Tổng hợp Hồ sơ Ngữ cảnh 8 phần độ chi tiết cao (${orderedFresh.length ? orderedFresh.length + ' khối dữ liệu' : 'chuẩn hoá hồ sơ'})…`);
+        try {
+          const r = await VB.gemini.call(cfg.model, [{
+            text: mergePrompt({
+              base, fresh: orderedFresh.join('\n\n'), genres, notes, series,
+              dst: cfg.dst, rangeLabel: 'CHƯƠNG ' + range, metaTruth
+            })
+          }], {
+            signal: S.abort.signal, maxTokens: 24576, temperature: 0.2, timeoutMs: 115000,
+            onNote: (m) => log(m, 'warn')
+          });
+
+          let final = r.text.replace(/^```[a-z]*\n?|```$/gm, '').trim();
+          if (base && final.length < base.length * 0.85) {
+            log('Bản gộp ngắn hơn hồ sơ nền — kích hoạt bảo hiểm chống mất dữ liệu, giữ nguyên hồ sơ nền và nối phần mới.', 'warn');
+            final = base + `\n\n===== [BỔ SUNG CHƯƠNG ${range}] =====\n` + final;
+          }
+          $('c-out').value = final;
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          $('c-outinfo').textContent = `${final.length.toLocaleString('vi-VN')} ký tự · ${series} (${range}) · hoàn tất trong ${sec}s`;
+          renderOutputInspector();
+          clearCkpt();
+
+          const libName = `${series} ${range}`.trim();
+          VB.ctx.libSave(libName, final, 'context');
+          refreshLib(libName);
+          setBase(final, libName, libName);
+
+          if (cfg.autoApply) {
+            syncToMainTranslator(final, series, range);
+            log(`✔ Hoàn tất trong ${sec}s (${final.length.toLocaleString('vi-VN')} ký tự) — đã lưu thư viện & kích hoạt cho Trang chính + Dịch hàng loạt.`, 'ok');
+            VB.toast(`✔ Đã tạo & kích hoạt hồ sơ ngữ cảnh (${final.length.toLocaleString('vi-VN')} ký tự)!`, 4500);
+          } else {
+            log(`✔ Hoàn tất trong ${sec}s (${final.length.toLocaleString('vi-VN')} ký tự) — đã lưu vào thư viện.`, 'ok');
+            VB.toast('✔ Đã tạo xong hồ sơ ngữ cảnh 8 phần!', 4000);
+          }
+        } catch (e) {
+          log('Lỗi bước tổng hợp: ' + e.message, 'bad');
+          $('c-out').value = (base ? base + '\n\n' : '') + '===== DỮ LIỆU THÔ ĐÃ TRÍCH TỪ CÁC LÔ =====\n' + orderedFresh.join('\n\n');
+          renderOutputInspector();
+        }
+      }
+    } finally {
+      S.running = false; setProg(100);
+      $('c-start').disabled = false; $('c-stop').disabled = true;
+      updateResumeBtn();
+      setStatus(S.abort.signal.aborted ? 'Đã dừng (có thể bấm Tiếp tục từ lô dở).' : '✔ Hoàn tất — kiểm tra thẻ 8 phần ở mục 5.');
+    }
   }
 
-  /* ------------------------- Thư viện ngữ cảnh nền ------------------------- */
-  function refreshLib() {
-    const sel = $('c-lib'); const cur = sel.value;
-    sel.innerHTML = '<option value="">— Thư viện hồ sơ ngữ cảnh đã lưu —</option>';
-    VB.ctx.libList().forEach((it, i) => {
+  /* ------------------------- Thư viện ngữ cảnh nền (đồng bộ tức thì) ------------------------- */
+  const SRC_TAG = { file: '📄 File đã nạp', main: '🏠 Trang chính', batch: '📦 Batch', context: '✨ Context', lib: '📚 Đã lưu', ctxlib: '📚 Thư viện' };
+
+  function refreshLib(preferName) {
+    const sel = $('c-lib');
+    if (!sel) return;
+    const prevName = preferName !== undefined ? preferName : (sel.selectedOptions[0] && sel.selectedOptions[0].dataset.name) || S.baseName || '';
+    const list = VB.ctx.libList();
+    sel.innerHTML = '';
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = list.length
+      ? `— Chọn hồ sơ / file ngữ cảnh nền (${list.length} bản sẵn có) —`
+      : '— Chưa có hồ sơ đã lưu (bấm "📄 Chọn file nền" để nạp) —';
+    sel.appendChild(ph);
+
+    let matchedVal = '';
+    list.forEach((it, i) => {
       const o = document.createElement('option');
       o.value = String(i);
-      o.textContent = `${it.name} (${new Date(it.at).toLocaleDateString('vi-VN')} · ${(it.text || '').length.toLocaleString('vi-VN')} ký tự)`;
+      o.dataset.name = it.name;
+      const prefix = SRC_TAG[it.source] || '📚 Đã lưu';
+      const dateStr = it.at ? new Date(it.at).toLocaleDateString('vi-VN') : '';
+      o.textContent = `${prefix}: ${it.name} (${(it.text || '').length.toLocaleString('vi-VN')} ký tự${dateStr ? ' · ' + dateStr : ''})`;
+      if (prevName && it.name === prevName) matchedVal = String(i);
       sel.appendChild(o);
     });
-    sel.value = cur;
+    sel.value = matchedVal;
+    const delBtn = $('c-libdel');
+    if (delBtn) delBtn.disabled = !list.length;
   }
-  function setBase(text, name) {
-    S.base = text || ''; S.baseName = name || '';
-    $('c-baseinfo').textContent = S.base
-      ? `Nền: ${S.baseName} · ${S.base.length.toLocaleString('vi-VN')} ký tự`
-      : 'Chưa có bản nền.';
+
+  function setBase(text, name, selectInLib) {
+    S.base = String(text || '').trim();
+    S.baseName = S.base ? (name || 'Hồ sơ nền') : '';
+    const info = $('c-baseinfo');
+    const viewBtn = $('c-baseview');
+    if (S.base) {
+      info.innerHTML = `<b style="color:var(--ok,#5fb3a3)">✔ Đang chọn bản nền: ${esc(S.baseName)}</b> · <b>${S.base.length.toLocaleString('vi-VN')}</b> ký tự ` +
+        `<span class="vbs-hint">(sẽ tự động giữ nguyên &amp; cộng dồn khi tạo hồ sơ mới, hoặc bấm <b>👁 Xem ở mục 5</b> để dùng/chỉnh sửa ngay)</span>`;
+      if (viewBtn) viewBtn.hidden = false;
+      if (selectInLib !== undefined) refreshLib(selectInLib);
+    } else {
+      info.innerHTML = 'Chưa chọn bản nền nào. Khi bấm <b>📄 Chọn file nền</b> hoặc chọn từ danh sách trên, hồ sơ sẽ hiển thị và kích hoạt tại đây.';
+      if (viewBtn) viewBtn.hidden = true;
+      if ($('c-lib')) $('c-lib').value = '';
+    }
   }
+
+  function previewBaseInInspector(scrollThere) {
+    if (!S.base) return;
+    $('c-out').value = S.base;
+    $('c-outinfo').textContent = `Đang xem bản nền: ${S.baseName} · ${S.base.length.toLocaleString('vi-VN')} ký tự`;
+    renderOutputInspector();
+    if (scrollThere) {
+      const sec5 = $('c-cards') || $('c-out');
+      if (sec5 && sec5.scrollIntoView) sec5.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+
   function autoMatchBaseFromLib() {
     if (!$('c-autobase').checked || S.base) return;
     const series = ($('c-series').value || '').trim().toLowerCase();
     const lib = VB.ctx.libList();
-    if (!lib.length) return;
-    if (series) {
-      const hit = lib.find((it) => String(it.name || '').toLowerCase().includes(series));
-      if (hit) { setBase(hit.text, hit.name + ' (tự khớp theo tên truyện)'); return; }
+    if (!lib.length || !series) return;
+    const hit = lib.find((it) => String(it.name || '').toLowerCase().includes(series));
+    if (hit) {
+      setBase(hit.text, hit.name, hit.name);
+      log(`Tự động khớp hồ sơ nền từ thư viện: ${hit.name} (${hit.text.length.toLocaleString('vi-VN')} ký tự)`, 'ok');
     }
+  }
+
+  function loadSelectedFromDropdown(alsoPreview) {
+    const idx = $('c-lib').value;
+    if (idx === '') {
+      if (alsoPreview) VB.toast('Hãy chọn một hồ sơ trong danh sách trước.');
+      return;
+    }
+    const it = VB.ctx.libList()[parseInt(idx, 10)];
+    if (!it) return;
+    setBase(it.text, it.name, it.name);
+    if (!$('c-out').value.trim() || alsoPreview) previewBaseInInspector(false);
+    log(`Đã chọn hồ sơ nền: ${it.name} (${(it.text || '').length.toLocaleString('vi-VN')} ký tự)`, 'ok');
+    VB.toast(`Đã nạp bản nền: ${it.name}`);
   }
 
   /* ------------------------- Sự kiện ------------------------- */
@@ -716,37 +913,86 @@
     $('c-stop').onclick = () => { if (S.abort) S.abort.abort(); setStatus('Đang dừng…'); };
 
     $('c-basefile').onchange = async (e) => {
-      const f = e.target.files && e.target.files[0]; if (!f) return;
-      try { setBase(await VB.file.read(f), f.name); log('Đã nạp bản nền: ' + f.name, 'ok'); }
-      catch (x) { alert('Không đọc được file: ' + x.message); }
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const loaded = [];
+      for (const f of files) {
+        try {
+          const text = String(await VB.file.read(f) || '').trim();
+          if (!text) { VB.toast(`File ${f.name} rỗng.`); continue; }
+          VB.ctx.libSave(f.name, text, 'file');
+          loaded.push({ name: f.name, text });
+        } catch (x) { alert('Không đọc được file ' + f.name + ': ' + x.message); }
+      }
       e.target.value = '';
+      if (!loaded.length) return;
+
+      const combinedText = loaded.length === 1
+        ? loaded[0].text
+        : loaded.map((x) => `===== FILE: ${x.name} =====\n${x.text}`).join('\n\n');
+      const label = loaded.length === 1
+        ? loaded[0].name
+        : `${loaded[0].name} (+${loaded.length - 1} file)`;
+      if (loaded.length > 1) VB.ctx.libSave(label, combinedText, 'file');
+
+      setBase(combinedText, label, label);
+      if (!$('c-series').value.trim()) {
+        $('c-series').value = loaded[0].name.replace(/\.(txt|md|json|csv|docx)$/i, '').replace(/[_-]+/g, ' ').trim();
+      }
+      if (!$('c-out').value.trim()) previewBaseInInspector(false);
+      log(`✔ Đã nạp & thêm vào danh sách chọn: ${label} (${combinedText.length.toLocaleString('vi-VN')} ký tự)`, 'ok');
+      VB.toast(`✔ Đã nạp file ngữ cảnh: ${label}`);
     };
-    $('c-libload').onclick = () => {
-      const i = $('c-lib').value; if (i === '') { alert('Chưa chọn bản nào.'); return; }
-      const it = VB.ctx.libList()[parseInt(i, 10)];
-      if (it) { setBase(it.text, it.name); log('Nạp nền từ thư viện: ' + it.name, 'ok'); }
+
+    // Đổi lựa chọn trên dropdown → nạp làm bản nền ngay lập tức, không cần bấm thêm nút
+    $('c-lib').onchange = () => {
+      if ($('c-lib').value === '') return;
+      loadSelectedFromDropdown(false);
     };
-    $('c-baseclear').onclick = () => setBase('', '');
+    $('c-libload').onclick = () => loadSelectedFromDropdown(true);
+    if ($('c-baseview')) $('c-baseview').onclick = () => { previewBaseInInspector(true); VB.toast('Đã mở bản nền ở mục 5'); };
+    if ($('c-libdel')) {
+      $('c-libdel').onclick = () => {
+        const idx = $('c-lib').value;
+        if (idx === '') { VB.toast('Hãy chọn một hồ sơ trong danh sách để xoá.'); return; }
+        const it = VB.ctx.libList()[parseInt(idx, 10)];
+        if (!it) return;
+        if (!confirm(`Xoá "${it.name}" khỏi thư viện hồ sơ đã lưu?`)) return;
+        VB.ctx.libRemove(it.name);
+        if (S.baseName === it.name) setBase('', '');
+        refreshLib('');
+        VB.toast('Đã xoá khỏi thư viện: ' + it.name);
+      };
+    }
+    $('c-baseclear').onclick = () => { setBase('', ''); VB.toast('Đã bỏ chọn bản nền'); };
 
     $('c-apply').onclick = () => {
-      const t = $('c-out').value.trim();
+      const t = $('c-out').value.trim() || S.base;
       if (!t) { alert('Chưa có nội dung hồ sơ.'); return; }
-      syncToMainTranslator(t, $('c-series').value.trim(), $('c-range').value.trim() || guessRange());
-      VB.toast('Đã kích hoạt làm ngữ cảnh hiện hành cho cả Trang chính & Dịch hàng loạt!');
+      if (!$('c-out').value.trim() && S.base) previewBaseInInspector(false);
+      syncToMainTranslator(t, $('c-series').value.trim() || S.baseName, $('c-range').value.trim() || guessRange());
+      VB.toast('✔ Đã kích hoạt làm ngữ cảnh hiện hành cho cả Trang chính & Dịch hàng loạt!', 3500);
     };
     $('c-save').onclick = () => {
       const t = $('c-out').value.trim(); if (!t) { alert('Chưa có nội dung.'); return; }
-      const name = `${$('c-series').value.trim() || 'Tác phẩm'} ${$('c-range').value.trim() || guessRange() || ''}`.trim();
-      VB.ctx.libSave(name, t); refreshLib(); VB.toast('Đã lưu vào thư viện: ' + name);
+      const name = `${$('c-series').value.trim() || S.baseName || 'Tác phẩm'} ${$('c-range').value.trim() || guessRange() || ''}`.trim();
+      VB.ctx.libSave(name, t, 'context');
+      refreshLib(name);
+      setBase(t, name, name);
+      VB.toast('Đã lưu vào thư viện: ' + name);
     };
-    $('c-copy').onclick = () => VB.file.copy($('c-out').value);
-    $('c-txt').onclick = () => VB.file.saveAs($('c-out').value, 'txt', `${$('c-series').value || 'ngu-canh'} ${$('c-range').value || ''}`);
-    $('c-docx').onclick = () => VB.file.saveAs($('c-out').value, 'docx', `${$('c-series').value || 'ngu-canh'} ${$('c-range').value || ''}`);
+    $('c-copy').onclick = () => VB.file.copy($('c-out').value || S.base);
+    $('c-txt').onclick = () => VB.file.saveAs($('c-out').value || S.base, 'txt', `${$('c-series').value || S.baseName || 'ngu-canh'} ${$('c-range').value || ''}`);
+    $('c-docx').onclick = () => VB.file.saveAs($('c-out').value || S.base, 'docx', `${$('c-series').value || S.baseName || 'ngu-canh'} ${$('c-range').value || ''}`);
 
+    window.addEventListener('vbs:ctx', () => refreshLib());
+    window.addEventListener('storage', (e) => {
+      if (/context|visionbox_ext|vbs_batch_adv/.test(e.key || '')) refreshLib();
+    });
     window.addEventListener('beforeunload', (e) => { if (S.running) { e.preventDefault(); e.returnValue = ''; } });
   }
 
-  /* ------------------------- Khởi động & nhận seed từ Tủ truyện ------------------------- */
+  /* ------------------------- Khởi động & nhận seed ------------------------- */
   renderGenres(); bind(); refreshLib(); renderSrc(); renderOutputInspector();
 
   try {

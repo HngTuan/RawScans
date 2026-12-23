@@ -131,15 +131,17 @@
       <label class="vbs-inline"><input type="checkbox" id="c-autobase" checked> Tự nạp hồ sơ gần nhất cùng bộ làm nền</label>
       <label class="vbs-inline"><input type="checkbox" id="c-autoapply" checked> Tự đồng bộ sang trang Dịch manga &amp; Dịch hàng loạt khi xong</label>
     </div>
-    <div class="vbs-field"><label>Hồ sơ ngữ cảnh nền (để cộng dồn chương mới)</label>
+    <div class="vbs-field"><label>Hồ sơ ngữ cảnh nền (nạp file hoặc chọn từ thư viện để cộng dồn / sử dụng ngay)</label>
       <div class="vbs-row">
-        <label class="vbs-btn" for="c-basefile">📄 Chọn file nền</label>
-        <input type="file" id="c-basefile" accept=".txt,.md,.json,.csv,.docx" hidden>
-        <select id="c-lib" class="vbs-grow"></select>
-        <button type="button" class="vbs-btn" id="c-libload">Nạp bản đã chọn</button>
+        <label class="vbs-btn primary" for="c-basefile">📄 Chọn file nền</label>
+        <input type="file" id="c-basefile" accept=".txt,.md,.json,.csv,.docx,text/plain" multiple hidden>
+        <select id="c-lib" class="vbs-grow" aria-label="Thư viện hồ sơ ngữ cảnh"></select>
+        <button type="button" class="vbs-btn" id="c-libload" title="Nạp bản đang chọn trong danh sách làm hồ sơ nền">Nạp bản đã chọn</button>
+        <button type="button" class="vbs-btn" id="c-baseview" hidden title="Đưa nội dung bản nền xuống mục 5 để xem thẻ 8 phần hoặc đặt làm ngữ cảnh hiện hành">👁 Xem ở mục 5</button>
+        <button type="button" class="vbs-btn danger" id="c-libdel" title="Xoá bản đang chọn khỏi thư viện đã lưu">🗑</button>
         <button type="button" class="vbs-btn danger" id="c-baseclear">Bỏ bản nền</button>
-        <span class="vbs-hint" id="c-baseinfo">Chưa có bản nền.</span>
       </div>
+      <div id="c-baseinfo" class="vbs-hint" style="margin-top:6px;padding:8px 12px;border-radius:10px;background:var(--bg,#14161c);border:1px solid var(--bd,#2a2e3a)">Chưa chọn bản nền nào. Khi bấm <b>📄 Chọn file nền</b>, file sẽ tự động được lưu vào danh sách bên cạnh và chọn làm nền ngay.</div>
     </div>
   </section>
 

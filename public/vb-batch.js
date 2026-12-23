@@ -34,95 +34,145 @@
   }
   function fnv(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 
-  /* -------------------------------------------------------------- prompt */
+  /* ---------------------------------------- chuẩn hoá 1 dòng cho raw & dịch */
+  const CJK_JOIN_RE = /([\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60])[ \t]*[\r\n]+[ \t]*([\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60])/g;
+
+  function oneLineRaw(str, srcLang) {
+    let s = String(str || '').replace(/\r\n?/g, '\n').trim();
+    if (!s) return '';
+    // Nối liền các cột dọc CJK trong cùng 1 bóng thoại/khung dẫn thành 1 hàng duy nhất
+    if (!srcLang || srcLang === 'ja' || srcLang === 'zh') {
+      let prev;
+      do { prev = s; s = s.replace(CJK_JOIN_RE, '$1$2'); } while (s !== prev);
+    }
+    return s.replace(/\s*\n+\s*/g, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+  }
+
+  function oneLineTr(str) {
+    return String(str || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  }
+
+  /* -------------------------------------------------------------- prompt tối ưu */
   const SCHEMA = {
     type: 'OBJECT',
     properties: {
       no_text: { type: 'BOOLEAN' },
-      lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { src: { type: 'STRING' }, tr: { type: 'STRING' }, sfx: { type: 'BOOLEAN' } }, required: ['src', 'tr'] } }
+      lines: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { src: { type: 'STRING' }, tr: { type: 'STRING' }, sfx: { type: 'BOOLEAN' } },
+          required: ['src', 'tr']
+        }
+      }
     },
     required: ['lines']
   };
-  function styleBlock(dst) { const s = window.STYLE_SKILL; return s && typeof s.buildBlock === 'function' ? s.buildBlock(NAMES[dst] || 'Vietnamese', 'translate') : ''; }
+  function styleBlock(dst) {
+    const s = window.STYLE_SKILL;
+    return s && typeof s.buildBlock === 'function' ? s.buildBlock(NAMES[dst] || 'Vietnamese', 'translate') : '';
+  }
 
   function prompt(o) {
     const src = NAMES[o.src] || o.src, dst = NAMES[o.dst] || o.dst;
+    const isCjkNoSpace = o.src === 'ja' || o.src === 'zh';
     const order = o.type === 'webtoon'
-      ? 'webtoon: strictly top-to-bottom; bubbles on the same row: left-to-right'
-      : 'manga: panel tiers top-to-bottom, inside a tier RIGHT-to-LEFT; inside a panel the right/higher bubble first';
+      ? 'WEBTOON order: strictly top-to-bottom; on the same horizontal row, left-to-right.'
+      : 'MANGA order: panel tiers top-to-bottom; within each tier, panels RIGHT-to-LEFT; within a panel, rightmost/highest bubble first.';
+    const joinHint = isCjkNoSpace
+      ? 'In vertical tategaki or multi-column boxes, read columns RIGHT-to-LEFT inside that bubble/box and concatenate wrapped columns seamlessly into ONE continuous single-line string (only put a space between distinct labels like chapter number + title, e.g. "第39話 言語の七番目の機能"). Ignore furigana/ruby.'
+      : 'Join wrapped rows inside the same bubble with a single space into ONE single-line string.';
+
     const p = [];
-    // Phần tĩnh (ngữ cảnh + luật) đặt ĐẦU để các trang dùng chung tiền tố → Gemini cache ngầm, nhanh hơn
-    if (o.context) p.push('--- STORY CONTEXT (reference only, never output it; names, terms and forms of address MUST follow it) ---', o.context, '--- END CONTEXT ---', '');
-    p.push(`You are a professional comic translator, ${src} → ${dst}. You can SEE the attached page image.`,
-      '', 'RULES',
-      `1. Reading order — ${order}.`,
-      '2. One item = one bubble / caption box / standalone text block. All text inside ONE outline is ONE item even if it wraps over several rows (join with spaces). Two outlines = two items.',
-      `3. "src" = the original ${src} text exactly as written (main text only, no furigana/ruby). "tr" = the ${dst} translation.`,
-      '4. Skip watermarks, page numbers, scanlation credits and unreadable scribbles.',
-      o.skipSfx ? '5. IGNORE sound effects / onomatopoeia drawn on the artwork.' : '5. Sound effects drawn on the artwork are their own items with "sfx": true and a short SFX-style translation.',
-      `6. Use the art (age, gender, rank, clothing, who faces whom, emotion) to choose forms of address and keep them consistent across the page${o.dst === 'vi' ? ' (Vietnamese pronoun pairs: tôi–cậu, anh–em, tao–mày, ta–ngươi…)' : ''}.`,
-      `7. Natural spoken ${dst}: meaning and nuance over word order; keep each voice, slang, stammering, cut-off lines; normal sentence case even if the source is ALL CAPS. No notes, no explanations.`,
-      '8. If the page has NO readable text at all, answer {"no_text": true, "lines": []} immediately.');
-    if (o.style) { const sg = styleBlock(o.dst); if (sg) p.push('', sg.slice(0, 4000)); }
-    if (o.sliced) p.push('', `NOTE: the page is sent as ${o.sliceCount} vertical slices of ONE page, in order and slightly overlapping. Read them as one continuous page and never repeat the overlap.`);
-    p.push('', 'OUTPUT: JSON only, no markdown: {"no_text": false, "lines": [{"src": "…", "tr": "…", "sfx": false}]}');
+    // Tiền tố tĩnh đặt đầu để Gemini tận dụng implicit prefix caching giữa các trang
+    if (o.context) {
+      p.push(
+        '=== PROJECT BIBLE / STORY CONTEXT (AUTHORITATIVE — NEVER OUTPUT THIS BLOCK) ===',
+        o.context,
+        '=== HOW TO APPLY CONTEXT ===',
+        '- Character names/spellings (PHẦN 3), bidirectional pronoun pairs A → B (PHẦN 4), glossary terms (PHẦN 5), and raw-script lookups/character voices (PHẦN 7–8) OVERRIDE guesswork.',
+        '- Use context ONLY to disambiguate speaker, gender, pronouns, and terminology; never invent dialogue absent from the image.',
+        '=== END CONTEXT ===',
+        ''
+      );
+    }
+
+    p.push(
+      `You are an elite comic OCR + localization engine (${src} → ${dst}). Inspect the attached page image directly.`,
+      '',
+      '1. READING ORDER & BUBBLE GROUPING',
+      `- ${order}`,
+      '- ONE array item = ONE speech bubble, ONE thought cloud, ONE rectangular caption box, OR ONE coherent borderless narration cluster.',
+      '- Two separate bubble outlines = two separate items, even if touching or continuing a sentence.',
+      '- SINGLE-LINE MANDATE (CRITICAL): Neither "src" nor "tr" may EVER contain a newline (\\n). Merge all wrapped rows/columns belonging to the same bubble or narration block onto ONE single line.',
+      `- ${joinHint}`,
+      '',
+      '2. VISUAL GROUNDING & PRONOUNS',
+      '- Trace bubble tails, eye-lines, posture, age, gender, uniform/rank, and facial micro-expressions + raw pronouns/honorifics (俺/僕/私/お前/貴様/-さん/-先輩, 나/저/형/오빠/선배, 我/本座/师兄…) to lock the exact speaker→listener relationship.',
+      o.dst === 'vi'
+        ? '- Choose natural, consistent 2-way Vietnamese pronoun pairs (tôi–cậu, tớ–cậu, anh–em, chị–em, tao–mày, ta–ngươi, con–bố/mẹ, tiền bối–em…) matching the relationship and STORY CONTEXT. Keep pairs stable across the page unless emotions burst.'
+        : `- Keep register, politeness, and forms of address natural and consistent in ${dst}.`,
+      '- Match register to container: speech bubbles = natural spoken dialogue; cloud/dotted bubbles = inner monologue; rectangular/floating captions = tight narrative prose.',
+      '',
+      '3. TRANSLATION QUALITY & FILTERING',
+      `- Translate contextual meaning and subtext into vivid, idiomatic ${dst} (never stiff word-for-word translationese). Preserve each character's voice, stammering, cut-off lines, elongated sounds ("〜" → lengthened sound, NOT "..."), and sentence-final emotion. Use normal sentence case.`,
+      '- Skip watermarks, page numbers, scanlation credits, and illegible scribbles.',
+      o.skipSfx
+        ? '- IGNORE all sound effects / onomatopoeia drawn directly on the artwork without a bubble/box.'
+        : '- Include standalone sound effects drawn on the artwork in true reading position with "sfx": true and a crisp, punchy SFX rendering.',
+      '- If the entire page has NO readable text, return {"no_text": true, "lines": []}.'
+    );
+    if (o.style) { const sg = styleBlock(o.dst); if (sg) p.push('', sg.slice(0, 3600)); }
+    if (o.sliced) p.push('', `NOTE: The image is split into ${o.sliceCount} slightly overlapping vertical slices of ONE continuous page. Read across slices seamlessly and do NOT duplicate text at slice boundaries.`);
+    p.push('', 'OUTPUT: Valid JSON only (no markdown, no "\\n" inside "src" or "tr"): {"no_text": false, "lines": [{"src": "...", "tr": "...", "sfx": false}]}');
     return p.join('\n');
   }
 
-  function parseResult(raw, skipSfx) {
+  function parseResult(raw, skipSfx, srcLang) {
     const t = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     let j = null;
-    try { j = JSON.parse(t); } catch (_) { const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a >= 0 && b > a) { try { j = JSON.parse(t.slice(a, b + 1)); } catch (_) {} } }
+    try { j = JSON.parse(t); } catch (_) {
+      const a = t.indexOf('{'), b = t.lastIndexOf('}');
+      if (a >= 0 && b > a) { try { j = JSON.parse(t.slice(a, b + 1)); } catch (_) {} }
+    }
     if (j && typeof j === 'object') {
-      let lines = (Array.isArray(j.lines) ? j.lines : []).map(l => ({ src: String((l && l.src) || '').trim(), tr: String((l && l.tr) || '').trim(), sfx: !!(l && l.sfx) })).filter(l => l.src || l.tr);
+      if (j.no_text && (!Array.isArray(j.lines) || !j.lines.length)) return { lines: [], empty: true };
+      let lines = (Array.isArray(j.lines) ? j.lines : []).map(l => ({
+        src: oneLineRaw((l && l.src) || '', srcLang),
+        tr: oneLineTr((l && l.tr) || ''),
+        sfx: !!(l && l.sfx)
+      })).filter(l => l.src || l.tr);
       if (skipSfx) lines = lines.filter(l => !l.sfx);
       return { lines, empty: !lines.length };
     }
-    const lines = t.split('\n').map(s => s.trim()).filter(s => s && !/^\[?\s*no[ _-]?text\s*\]?$/i.test(s)).map(s => ({ src: '', tr: s, sfx: false }));
+    const lines = t.split('\n').map(s => oneLineTr(s)).filter(s => s && !/^\[?\s*no[ _-]?text\s*\]?$/i.test(s)).map(s => ({ src: '', tr: s, sfx: false }));
     return { lines, empty: !lines.length };
   }
 
-  /* --------------------------------------------- phân tích ảnh tại máy */
-  async function analyze(blob) {
-    let bm = null;
-    try { bm = await createImageBitmap(blob, { resizeWidth: 128, resizeQuality: 'low' }); }
-    catch (_) { try { bm = await createImageBitmap(blob); } catch (_) {} }
-    if (!bm) return { blank: false, hash: 'x' + blob.size + ':' + Math.random() };
-    const w = 128, h = Math.max(8, Math.min(1024, Math.round(128 * bm.height / bm.width)));
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    const cx = cv.getContext('2d', { willReadFrequently: true });
-    cx.drawImage(bm, 0, 0, w, h); if (bm.close) bm.close();
-    const d = cx.getImageData(0, 0, w, h).data;
-    let sum = 0, sq = 0, mn = 255, mx = 0, q = '';
-    for (let i = 0; i < d.length; i += 4) {
-      const y = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
-      sum += y; sq += y * y; if (y < mn) mn = y; if (y > mx) mx = y;
-      q += String.fromCharCode(65 + (y >> 4));
-    }
-    const n = w * h, mean = sum / n, std = Math.sqrt(Math.max(0, sq / n - mean * mean));
-    return { blank: std < 3 && mx - mn < 20, hash: fnv(q) + '-' + blob.size };   // trang trắng/đen/1 màu
-  }
-
-  /* ----------------------------------------------------------- dịch 1 trang */
+  /* ----------------------------------------------------------- dịch 1 trang (giải mã ảnh 1 lượt) */
   async function runPage(p, cfg, ctx, sig, signal) {
-    const a = await analyze(p.blob);
-    if (a.blank) return { lines: [], empty: true, local: true };
-    const ck = a.hash + '|' + sig;
+    const imgs = await VB.img.parts(p.blob, cfg.width, cfg.slice, true);
+    if (imgs.blank) return { lines: [], empty: true, local: true };
+    const ck = (imgs.hash || (p.name + ':' + p.blob.size)) + '|' + sig;
     if (S.cache.has(ck)) return Object.assign({ cached: true }, S.cache.get(ck));
-    const imgs = await VB.img.parts(p.blob, cfg.width, cfg.slice);
     const parts = [{ text: prompt(Object.assign({}, cfg, { context: ctx, sliced: imgs.length > 1, sliceCount: imgs.length })) }];
-    imgs.forEach(b => parts.push({ inline_data: { mime_type: imgs.mime || 'image/jpeg', data: b } }));
-    const r = await VB.gemini.call(cfg.model, parts, { signal, json: true, schema: SCHEMA, fast: cfg.fast, maxTokens: 8192, temperature: 0.4, onNote: m => log(m, 'warn') });
+    imgs.forEach(b => parts.push({ inline_data: { mime_type: imgs.mime || 'image/webp', data: b } }));
+    const r = await VB.gemini.call(cfg.model, parts, {
+      signal, json: true, schema: SCHEMA, fast: cfg.fast,
+      maxTokens: cfg.fast ? 8192 : 16384, temperature: 0.25, timeoutMs: 65000,
+      onNote: m => log(`${p.name}: ${m}`, 'warn')
+    });
     if (r.model !== S.used) { S.used = r.model; const e = $('b-modelinfo'); if (e) e.textContent = '· đang gọi: ' + r.model; }
-    const res = parseResult(r.text, cfg.skipSfx);
+    const res = parseResult(r.text, cfg.skipSfx, cfg.src);
     S.cache.set(ck, res);
     return res;
   }
 
-  /* --------------------------------------------- định dạng chuẩn (như trang chính) */
+  /* --------------------------------------------- định dạng chuẩn (raw luôn nằm gọn trên 1 hàng) */
   const pad2 = n => String(n).padStart(2, '0');
   function format(ch) {
     const a = adv(), bi = $('b-bi').checked, mk = a.marker || '*', tag = a.sfxTag || '(sfx)';
+    const srcLang = ($('b-src') && $('b-src').value) || 'ja';
     const out = [`=== ${ch.name} ===`, ''];
     ch.pages.forEach((p, i) => {
       out.push(`[Trang ${pad2(i + 1)} — ${p.name}]`);
@@ -132,8 +182,10 @@
       else if (r.empty || !r.lines.length) out.push(EMPTY);
       else r.lines.forEach(l => {
         const pre = l.sfx ? tag + ' ' : '';
-        out.push(pre + (l.tr || '⟨thiếu bản dịch⟩'));
-        if (bi && l.src) out.push(mk + pre + l.src);
+        const cleanTr = oneLineTr(l.tr) || '⟨thiếu bản dịch⟩';
+        const cleanSrc = oneLineRaw(l.src, srcLang);
+        out.push(pre + cleanTr);
+        if (bi && cleanSrc) out.push(mk + pre + cleanSrc);
         if (bi) out.push('');
       });
       out.push('');
@@ -162,7 +214,7 @@
       const me = document.createElement('span'); me.className = 'vbs-hint';
       const ok = c.pages.filter(p => p.res && !p.res.error).length;
       me.textContent = `${c.pages.length} trang` + (ok ? ` · xong ${ok}` : '') +
-        (c.status === 'done' ? ' · ✔' : c.status === 'err' ? ' · ✘ ' + c.err : c.status === 'run' ? ' · đang dịch…' : '');
+        (c.status === 'done' ? ' · ✔ Hoàn thành' : c.status === 'err' ? ' · ✘ ' + c.err : c.status === 'run' ? ' · đang dịch…' : '');
       row.append(cb, nm, me); box.appendChild(row);
     });
     counts();
@@ -270,12 +322,13 @@
     } catch (_) {}
   }
 
-  /* ------------------------------------------------------- chạy hàng đợi */
+  /* ------------------------------------------------------- chạy hàng đợi chống treo */
   async function start() {
     if (S.running) return;
     const sel = S.chapters.filter(c => c.sel);
     if (!sel.length) { alert('Chưa chọn chương nào.'); return; }
     if (!VB.keys.load().length) { alert('Chưa có API key. Bấm 🔑 trên thanh điều hướng.'); return; }
+    VB.keys.reset();
     const cfg = readCfg(); saveCfg();
     const ctx = VB.adv ? VB.adv.build() : '';
     const sig = fnv([cfg.model, cfg.src, cfg.dst, cfg.type, cfg.skipSfx, cfg.style, ctx.length].join('|'));
@@ -283,55 +336,125 @@
     // Chỉ dịch trang chưa có kết quả hoặc bị lỗi → bấm lại ▶ = chạy tiếp/dịch lại trang lỗi
     const jobs = [];
     sel.forEach(ch => ch.pages.forEach(p => { if (!p.res || p.res.error) jobs.push({ ch, p }); }));
-    if (!jobs.length) { if (!confirm('Mọi trang đã dịch xong. Dịch lại toàn bộ?')) return; sel.forEach(ch => ch.pages.forEach(p => { p.res = null; jobs.push({ ch, p }); })); S.cache.clear(); }
+    if (!jobs.length) {
+      if (!confirm('Mọi trang đã dịch xong. Dịch lại toàn bộ?')) return;
+      sel.forEach(ch => ch.pages.forEach(p => { p.res = null; jobs.push({ ch, p }); }));
+      S.cache.clear();
+    }
 
     S.running = true; S.abort = new AbortController(); S.done = 0; S.fails = 0; S.used = '';
     S.total = jobs.length;
     $('b-start').disabled = true; $('b-stop').disabled = false; setProg(0);
+    setStatus(`Đang khởi chạy ${cfg.conc} luồng cho ${jobs.length} trang…`);
     sel.forEach(c => { c.status = 'run'; c.err = ''; });
     renderList();
-    log(`Bắt đầu ${sel.length} chương · ${jobs.length} trang · ${cfg.conc} luồng · model ${cfg.model}`);
+    log(`Bắt đầu ${sel.length} chương · ${jobs.length} trang · ${Math.min(cfg.conc, jobs.length)} luồng · model ${cfg.model}`);
 
     const t0 = Date.now(); let cur = 0, fatal = null, skipped = 0, dup = 0;
     const left = new Map(sel.map(c => [c, c.pages.filter(p => !p.res || p.res.error).length]));
-    const finishCh = ch => { ch.status = ch.pages.some(p => p.res && p.res.error) ? 'err' : 'done'; if (ch.status === 'err') ch.err = 'có trang lỗi'; ch.edited = false; ch.result = format(ch); renderList(); renderResults(); };
+    const finalized = new Set();
+    const finishCh = (ch, quiet) => {
+      if (finalized.has(ch)) return;
+      finalized.add(ch);
+      const errCount = ch.pages.filter(p => p.res && p.res.error).length;
+      ch.status = errCount ? 'err' : 'done';
+      ch.err = errCount ? `${errCount} trang lỗi` : '';
+      ch.edited = false;
+      ch.result = format(ch);
+      if (!quiet) log(`✔ Hoàn tất chương: ${ch.name} (${ch.pages.length - errCount}/${ch.pages.length} trang)`, errCount ? 'warn' : 'ok');
+      renderList(); renderResults();
+    };
 
     VB.batch = { state: S };
-    async function worker(w) {
-      if (w) await sleep(w * 100);                     // giãn khởi động nhẹ tránh dồn 429
-      while (!fatal && !S.abort.signal.aborted) {
-        const j = jobs[cur++]; if (!j) return;
-        try {
-          j.p.res = await runPage(j.p, cfg, ctx, sig, S.abort.signal);
-          if (j.p.res.local) skipped++; if (j.p.res.cached) dup++;
-          S.fails = 0;
-        } catch (e) {
-          const m = String(e.message || e);
-          if (/dừng/i.test(m)) return;
-          j.p.res = { error: m }; log(`${j.ch.name} · ${j.p.name}: ${m}`, 'bad');
-          if (++S.fails >= 4 || /Không còn API key|Key không hợp lệ/.test(m)) { fatal = new Error(m); return; }
-        }
-        S.done++;
-        const sec = (Date.now() - t0) / 1000, eta = S.done ? Math.round(sec / S.done * (S.total - S.done)) : 0;
-        setProg(S.total ? S.done / S.total * 100 : 0);
-        setStatus(`${S.done}/${S.total} trang · ${(S.done / Math.max(1, sec) * 60).toFixed(1)} trang/phút · còn ~${eta}s`);
-        left.set(j.ch, left.get(j.ch) - 1);
-        if (left.get(j.ch) <= 0) finishCh(j.ch);
-        if (cfg.delay && !j.p.res.local && !j.p.res.cached) await sleep(cfg.delay);
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(cfg.conc, jobs.length) }, (_, i) => worker(i)));
+    try {
+      sel.forEach(ch => { if (left.get(ch) <= 0) finishCh(ch, true); });
 
-    sel.forEach(ch => { if (ch.status === 'run') { ch.status = ch.pages.some(p => p.res) ? 'err' : 'idle'; ch.err = S.abort.signal.aborted ? 'đã dừng' : 'chưa xong'; if (ch.pages.some(p => p.res)) ch.result = format(ch); } });
-    renderList(); renderResults();
-    S.running = false; $('b-start').disabled = false; $('b-stop').disabled = true;
-    if (skipped || dup) log(`Tối ưu: bỏ qua ${skipped} trang trắng tại máy, dùng lại ${dup} trang trùng.`, 'ok');
+      async function worker(w) {
+        if (w) await sleep(w * 90, S.abort.signal);
+        while (!fatal && !S.abort.signal.aborted) {
+          const idx = cur++;
+          const j = jobs[idx];
+          if (!j) return;
+          let aborted = false;
+          try {
+            j.p.res = await runPage(j.p, cfg, ctx, sig, S.abort.signal);
+            if (j.p.res.local) skipped++;
+            if (j.p.res.cached) dup++;
+            S.fails = 0;
+          } catch (e) {
+            const m = String((e && e.message) || e);
+            if (S.abort.signal.aborted || /Đã dừng/i.test(m)) { aborted = true; return; }
+            j.p.res = { error: m };
+            log(`✘ ${j.ch.name} · ${j.p.name}: ${m}`, 'bad');
+            if (/Không còn API key|Key không hợp lệ/.test(m) || ++S.fails >= Math.max(6, cfg.conc + 3)) {
+              fatal = new Error(m);
+            }
+          } finally {
+            if (!aborted) {
+              S.done++;
+              const rem = (left.get(j.ch) || 1) - 1;
+              left.set(j.ch, rem);
+              const sec = Math.max(0.5, (Date.now() - t0) / 1000);
+              const eta = S.done ? Math.max(0, Math.round((sec / S.done) * (S.total - S.done))) : 0;
+              setProg(S.total ? (S.done / S.total) * 100 : 100);
+              setStatus(`Đang dịch ${S.done}/${S.total} trang · ${(S.done / sec * 60).toFixed(1)} trang/phút · còn ~${eta}s`);
+              if (rem <= 0) finishCh(j.ch, false);
+            }
+          }
+          if (!fatal && !S.abort.signal.aborted && cur < jobs.length && cfg.delay && j.p.res && !j.p.res.local && !j.p.res.cached) {
+            await sleep(cfg.delay, S.abort.signal);
+          }
+        }
+      }
+
+      await Promise.all(Array.from({ length: Math.min(cfg.conc, jobs.length) }, (_, i) => worker(i)));
+    } finally {
+      // Đảm bảo MỌI chương đã đủ kết quả đều được đóng sổ hoàn thành, không bao giờ kẹt trạng thái 'run'
+      sel.forEach(ch => {
+        const allDone = ch.pages.every(p => p.res);
+        if (allDone) {
+          finishCh(ch, false);
+        } else if (ch.status === 'run') {
+          const hasAny = ch.pages.some(p => p.res);
+          ch.status = hasAny ? 'err' : 'idle';
+          ch.err = S.abort.signal.aborted ? 'đã dừng' : 'chưa xong';
+          if (hasAny && !ch.edited) ch.result = format(ch);
+        }
+      });
+      S.running = false;
+      $('b-start').disabled = false;
+      $('b-stop').disabled = true;
+      renderList(); renderResults();
+    }
+
+    const elapsed = Math.max(1, Math.round((Date.now() - t0) / 1000));
+    if (skipped || dup) log(`Tối ưu: bỏ qua ${skipped} trang trắng tại máy, tái sử dụng ${dup} trang trùng.`, 'ok');
+
     if (fatal) {
-      setStatus('Dừng vì lỗi: ' + fatal.message); log('DỪNG SỚM — ' + fatal.message, 'bad');
+      setStatus('⚠ Đã dừng sớm vì lỗi lặp lại: ' + fatal.message);
+      log('DỪNG SỚM — ' + fatal.message, 'bad');
+      VB.toast('⚠ Dừng sớm do lỗi API — bấm ▶ để dịch tiếp trang lỗi', 5000);
       alert('Đã dừng vì lỗi lặp lại:\n\n' + fatal.message + '\n\nBấm ▶ lần nữa để chạy tiếp các trang lỗi/chưa dịch.');
+    } else if (S.abort.signal.aborted) {
+      const finishedAll = sel.every(ch => ch.pages.every(p => p.res && !p.res.error));
+      if (finishedAll) {
+        setProg(100);
+        setStatus(`✔ ĐÃ HOÀN THÀNH ${sel.length} chương (${S.total} trang) trong ${elapsed}s.`);
+        log(`✔ HOÀN TẤT TOÀN BỘ ${sel.length} chương (${S.total} trang) trong ${elapsed}s!`, 'ok');
+        VB.toast(`✔ Đã dịch xong toàn bộ ${sel.length} chương!`, 4500);
+      } else {
+        setStatus(`Đã dừng ở ${S.done}/${S.total} trang — bấm ▶ để chạy tiếp phần còn lại.`);
+        log(`Đã dừng theo yêu cầu (${S.done}/${S.total} trang).`, 'warn');
+      }
     } else {
       setProg(100);
-      setStatus(S.abort.signal.aborted ? 'Đã dừng — bấm ▶ để chạy tiếp.' : `Hoàn tất ${S.total} trang trong ${Math.round((Date.now() - t0) / 1000)}s.`);
+      const errPages = sel.reduce((s, ch) => s + ch.pages.filter(p => !p.res || p.res.error).length, 0);
+      const okSummary = errPages
+        ? `✔ Đã xử lý xong ${S.total} trang trong ${elapsed}s (còn ${errPages} trang lỗi — bấm ▶ để thử lại riêng trang lỗi).`
+        : `✔ ĐÃ HOÀN THÀNH ${sel.length} chương · ${S.total} trang trong ${elapsed}s!`;
+      setStatus(okSummary);
+      log(okSummary, errPages ? 'warn' : 'ok');
+      VB.toast(errPages ? `Xong (${errPages} trang lỗi cần chạy lại)` : `✔ Đã dịch hoàn tất ${sel.length} chương (${S.total} trang)!`, 5000);
     }
   }
 

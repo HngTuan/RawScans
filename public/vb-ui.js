@@ -75,11 +75,12 @@
 
     if (isTranslate) {
       if (VB.hasContext()) block += VB.buildContextBlock(dst, 'translate') + '\n\n';
-      block += VB.buildVisionBlock(dst, readingOrder());
+      if (allText.indexOf('VISUAL & CONTEXTUAL RULES') === -1) block += VB.buildVisionBlock(dst, readingOrder());
       if (VB.data.bilingual.enabled && VB.data.bilingual.tagSfxInPrompt) {
         block += '\n\nSFX TAGGING RULE\n- If a line of the script is a sound effect / onomatopoeia, prefix its translation with "' +
           VB.data.bilingual.sfxTag + ' " (everything else unchanged, still exactly one output line per input line).';
       }
+      block = block.trim();
     } else if (VB.data.context.applyToOcr && VB.hasContext()) {
       block = VB.buildContextBlock(dst, 'ocr');
     }
@@ -530,16 +531,29 @@
   }
 
   // ---- context ----
+  function mirrorToStudioLib(name, text) {
+    try {
+      const nm = String(name || '').trim(), tx = String(text || '').trim();
+      if (!nm || !tx) return;
+      const lib = (JSON.parse(localStorage.getItem(STUDIO_LIB) || '[]') || []).filter(x => x && x.name !== nm);
+      lib.unshift({ name: nm, text: tx, at: Date.now(), source: 'main' });
+      while (lib.length > 40) lib.pop();
+      localStorage.setItem(STUDIO_LIB, JSON.stringify(lib));
+    } catch (_) {}
+  }
+
   function bindContext() {
     $('vb-ctx-file').addEventListener('change', async e => {
       const files = Array.from(e.target.files || []);
       for (const f of files) {
         try {
           const text = await readContextFile(f);
+          VB.data.context.files = (VB.data.context.files || []).filter(x => x.name !== f.name);
           VB.data.context.files.push({ name: f.name, size: f.size, enabled: true, text });
+          mirrorToStudioLib(f.name, text);
         } catch (err) { alert('Không đọc được ' + f.name + ': ' + err.message); }
       }
-      VB.save(); renderFiles(); e.target.value = '';
+      VB.save(); renderFiles(); renderStudioList(); e.target.value = '';
     });
     $('vb-ctx-clear-files').addEventListener('click', () => {
       if (!VB.data.context.files.length) return;
@@ -559,14 +573,23 @@
   }
 
   function studioContexts() {
-    const out = [];
+    const out = [], seen = new Set();
+    const add = (name, text) => {
+      const nm = String(name || '').trim(), tx = String(text || '').trim();
+      if (!nm || !tx || seen.has(nm)) return;
+      seen.add(nm); out.push({ name: nm, text: tx });
+    };
     try {
       const cur = localStorage.getItem(STUDIO_CUR) || '';
-      if (cur.trim()) out.push({ name: 'Ngữ cảnh hiện hành của Context', text: cur.trim() });
+      if (cur.trim()) add('Ngữ cảnh hiện hành của Context', cur);
     } catch (e) {}
     try {
       const lib = JSON.parse(localStorage.getItem(STUDIO_LIB) || '[]');
-      if (Array.isArray(lib)) lib.forEach(x => { if (x && x.text) out.push({ name: x.name || 'Không tên', text: String(x.text).trim() }); });
+      if (Array.isArray(lib)) lib.forEach(x => { if (x && x.text) add(x.name || 'Không tên', x.text); });
+    } catch (e) {}
+    try {
+      const adv = JSON.parse(localStorage.getItem('vbs_batch_adv_v1') || '{}');
+      (adv.files || []).forEach(f => { if (f && f.text) add(f.name, f.text); });
     } catch (e) {}
     return out;
   }

@@ -42,14 +42,18 @@
     return chapters.map(c => buildChapterText(c.name, c.pages, opt)).join('\n').trim() + '\n';
   }
 
+  const CJK_PAIR_RE = /([\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60])\s+([\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60])/g;
+  const oneLine = s => String(s || '').replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+
   /** Tach dong dich / dong goc (bat dau bang marker) trong 1 trang */
   function splitBilingual(rawLines, marker) {
     const mk = marker || VB.data.bilingual.marker || '*';
     const lines = [], source = [];
-    (rawLines || []).forEach(l => {
+    (rawLines || []).forEach(raw => {
+      const l = oneLine(raw);
       if (!l) return;
       if (l === EMPTY_MARK || /^\(no text\)$/i.test(l) || /^⚠/.test(l)) return;
-      if (mk && l.startsWith(mk) && l.length > mk.length) source.push(l.slice(mk.length).trim());
+      if (mk && l.startsWith(mk) && l.length > mk.length) source.push(oneLine(l.slice(mk.length)));
       else lines.push(l);
     });
     return { lines, source };
@@ -57,10 +61,11 @@
 
   /** Doc nguoc file .txt da xuat -> [{name, pages:[{no,name,lines,source}]}] */
   function parseTransText(text, marker) {
+    const mk = marker || VB.data.bilingual.marker || '*';
     const chapters = [];
-    let chap = null, page = null;
-    const pushPage = () => { if (page && chap) chap.pages.push(page); page = null; };
-    const pushChap = () => { pushPage(); if (chap) chapters.push(chap); chap = null; };
+    let chap = null, page = null, inRaw = false;
+    const pushPage = () => { if (page && chap) chap.pages.push(page); page = null; inRaw = false; };
+    const pushChap = () => { pushPage(); if (chap) chapters.push(chap); chap = null; inRaw = false; };
     const ensureChap = () => { if (!chap) chap = { name: '(không tên)', pages: [] }; };
 
     String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(raw => {
@@ -72,15 +77,23 @@
         page = { no: +m[1] || chap.pages.length + 1, name: (m[2] || '').trim(), raw: [] };
         return;
       }
-      if (!line) return;
+      if (!line) { inRaw = false; return; }
       ensureChap();
       if (!page) page = { no: chap.pages.length + 1, name: '', raw: [] };
-      page.raw.push(line);
+      if (mk && line.startsWith(mk) && line.length > mk.length) {
+        page.raw.push(line);
+        inRaw = true;
+      } else if (inRaw && page.raw.length) {
+        // Nối dòng raw bị rớt xuống hàng trong file cũ về lại cùng 1 hàng với dòng *raw ngay trên
+        page.raw[page.raw.length - 1] = (page.raw[page.raw.length - 1] + ' ' + line).replace(CJK_PAIR_RE, '$1$2');
+      } else {
+        page.raw.push(line);
+      }
     });
     pushChap();
 
     chapters.forEach(c => c.pages.forEach(p => {
-      const s = splitBilingual(p.raw, marker);
+      const s = splitBilingual(p.raw, mk);
       p.lines = s.lines; p.source = s.source;
       delete p.raw;
     }));
@@ -91,17 +104,17 @@
   function readTextBlock(el) {
     if (!el || el.classList.contains('empty') || el.classList.contains('error')) return [];
     if (el.dataset && el.dataset.vbPlain)
-      return el.dataset.vbPlain.split('\n').map(s => s.trim()).filter(Boolean);
+      return el.dataset.vbPlain.split('\n').map(oneLine).filter(Boolean);
     const rows = el.querySelectorAll(':scope > .line-row .line-text');
     if (rows.length) {
       return Array.from(rows).map(r => {
         const c = r.cloneNode(true);
         c.querySelectorAll('.vb-bi-src').forEach(x => x.remove());   // bo dong goc cua che do song ngu
-        return c.textContent.trim();
+        return oneLine(c.textContent);
       }).filter(Boolean);
     }
     const t = (el.innerText || '').trim();
-    return t ? t.split('\n').map(s => s.trim()).filter(Boolean) : [];
+    return t ? t.split('\n').map(oneLine).filter(Boolean) : [];
   }
 
   function readPagesFromDOM() {

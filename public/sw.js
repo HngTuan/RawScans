@@ -5,7 +5,7 @@
  *  - Tự động kích hoạt phiên bản mới (skipWaiting + clients.claim)
  *  - Periodic Background Sync ('vx-latest') để tự cập nhật chương mới nhất nền
  * ========================================================================== */
-const BUILD_VER = 'vx-d8365bc4e4';
+const BUILD_VER = 'vx-5463f15582';
 const CACHE_SHELL = 'vx-shell-' + BUILD_VER;
 const CACHE_DATA = 'vx-data';
 

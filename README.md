@@ -81,8 +81,10 @@ npm run dev
 Cải tiến so với lilyzono: bố cục chữ theo *độ rộng thực tế của bóng tại từng dòng* + nhị phân tìm cỡ chữ lớn nhất vừa khít + căn giữa dọc 2 lượt; không cần WASM/ONNX nên nhẹ, chạy tức thì trên Cloudflare Pages tĩnh.
 
 ### C. `Context` (`context.html`) & `Dịch hàng loạt` (`batch.html`)
-- **Context**: nhập tên truyện → **`🔎 Tra cứu chính chủ`** để nạp dàn nhân vật + thông tin gốc , rồi nạp thêm ảnh/zip để AI trích xuất hồ sơ ngữ cảnh 8 phần chuẩn xưng hô. Bật tự kích hoạt để dùng trực tiếp khi dịch ở Trang chính và Dịch hàng loạt.
-- **Dịch hàng loạt**: nạp cả thư mục nhiều chương hoặc nhiều file `.cbz`/`.zip`, chọn chế độ xuất `.txt`/`.docx` và tải về gói `.zip` hoàn chỉnh.
+- **Context (Hồ sơ Ngữ cảnh 8 phần chuyên sâu v4)**:
+  - Nhập tên truyện → **`🔎 Tra cứu chính chủ`** để nạp dàn nhân vật + thông tin gốc, kết hợp quét ảnh/zip đa luồng (trích xuất 7 khối hình ảnh × chữ gốc, hợp nhất đa tầng không mất nhân vật phụ, xuất hồ sơ 8 phần chi tiết tới từng mặt chữ gốc, nhận dạng ngoại hình, ma trận xưng hô 2 chiều `A → B` / `B → A` và vân tay khẩu khí).
+  - Khi bấm **`📄 Chọn file nền`** (hoặc nạp file ngữ cảnh ở Trang chính / Batch), file sẽ **tự động lưu và hiện ngay trong danh sách chọn** (`#c-lib`) để chọn làm nền cộng dồn, xem thẻ 8 phần (`👁 Xem ở mục 5`) hoặc đặt làm ngữ cảnh hiện hành ngay lập tức.
+- **Dịch hàng loạt**: nạp cả thư mục nhiều chương hoặc nhiều file `.cbz`/`.zip`; mỗi bóng thoại/khung dẫn xuất đúng **1 dòng dịch + 1 dòng `*raw` trên cùng một hàng**; cơ chế timeout chống treo tự động đóng sổ và báo hoàn thành rõ ràng cho từng chương và toàn đợt chạy.
 
 ---
 

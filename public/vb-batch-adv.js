@@ -201,14 +201,15 @@
           const text = String(await VB.file.read(f)).trim();
           cfg.files = cfg.files.filter(x => x.name !== f.name);
           cfg.files.push({ name: f.name, text, enabled: true });
+          if (text) VB.ctx.libSave(f.name, text, 'file');
         } catch (x) { alert('Không đọc được ' + f.name + ': ' + x.message); }
       }
-      e.target.value = ''; renderFiles(); save();
+      e.target.value = ''; renderLib(); renderFiles(); save();
     };
     $('adv-file-clear').onclick = () => { if (cfg.files.length && confirm('Xoá toàn bộ file ngữ cảnh riêng?')) { cfg.files = []; renderFiles(); save(); } };
     $('adv-keys').onclick = () => { close(); VB.keyModal(); };
     window.addEventListener('vbs:keys', updTotal);
-    window.addEventListener('vbs:ctx', updTotal);
+    window.addEventListener('vbs:ctx', () => { if (mounted) { renderLib(); updTotal(); } });
   }
 
   function addNavButton() {

@@ -15,7 +15,12 @@
   const LS_LIB = 'vbs_context_lib_v1';
 
   const $ = (id) => document.getElementById(id);
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const sleep = (ms, signal) => new Promise((res) => {
+    if (!ms || ms <= 0 || (signal && signal.aborted)) return res();
+    const onAbort = () => { clearTimeout(t); res(); };
+    const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', onAbort); res(); }, ms);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
   VB.$ = $; VB.sleep = sleep; VB.API = API;
 
   /* ========================== TOAST ========================== */
@@ -197,17 +202,25 @@
     const base = (window.VBModels ? window.VBModels.list() : (MODELS || PREFERRED.map(id => ({ id })))).map(m => m.id);
     const list = [];
     if (prefer && !modelDead.has(prefer)) list.push(prefer);
-    base.forEach(id => { if (id !== prefer && !modelDead.has(id)) list.push(id); });
+    // Chỉ giữ tối đa 2 model Flash dự phòng để tránh vòng lặp treo qua hàng chục model
+    base.filter(id => /flash/i.test(id) && id !== prefer && !modelDead.has(id)).slice(0, 2).forEach(id => list.push(id));
+    if (!list.length) base.filter(id => !modelDead.has(id)).slice(0, 2).forEach(id => list.push(id));
     return list.length ? list : [prefer || PREFERRED[0]];
   };
   VB.models = { discover, fill: fillModelSelect, candidates, preferred: PREFERRED, dead: modelDead };
 
-  /* ========================== GỌI GEMINI ========================== */
+  function minCooldownWait() {
+    const now = Date.now();
+    const waits = loadKeys().filter(k => !dead.has(k)).map(k => (cooldown.get(k) || 0) - now).filter(w => w > 0);
+    return waits.length ? Math.min(...waits) : 1500;
+  }
+
+  /* ========================== GỌI GEMINI (CÓ TIMEOUT CHỐNG TREO) ========================== */
   const FEAT = { schema: true, thinking: true };
   function reqBody(parts, o) {
-    const g = { temperature: o.temperature != null ? o.temperature : 0.35, topP: 0.95, maxOutputTokens: o.maxTokens || 8192 };
-    if (o.json) { g.responseMimeType = 'application/json'; if (o.schema && FEAT.schema) g.responseSchema = o.schema; }
-    if (o.fast && FEAT.thinking) g.thinkingConfig = { thinkingBudget: 0 };
+    const g = { temperature: o.temperature != null ? o.temperature : 0.3, topP: 0.95, maxOutputTokens: o.maxTokens || 8192 };
+    if (o.json) { g.responseMimeType = 'application/json'; if (o.schema && FEAT.schema && !o.noSchema) g.responseSchema = o.schema; }
+    if ((o.fast || o.forceFast) && FEAT.thinking && !o.noThinking) g.thinkingConfig = { thinkingBudget: 0 };
     const b = { contents: [{ role: 'user', parts }], generationConfig: g };
     if (!o.noSafety) {
       b.safetySettings = ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
@@ -216,53 +229,144 @@
     return b;
   }
 
+  function fetchWithTimeout(url, fetchOpts, outerSignal, timeoutMs) {
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const onOuterAbort = () => ctrl.abort();
+    if (outerSignal) {
+      if (outerSignal.aborted) ctrl.abort();
+      else outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+    return (async () => {
+      try {
+        const res = await fetch(url, Object.assign({}, fetchOpts, { signal: ctrl.signal }));
+        const raw = await res.text();
+        return { res, raw };
+      } catch (e) {
+        if (outerSignal && outerSignal.aborted) throw new Error('Đã dừng');
+        if (timedOut) throw new Error(`Quá thời gian phản hồi (${Math.round(timeoutMs / 1000)}s)`);
+        if (e.name === 'AbortError') throw new Error('Đã dừng');
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        if (outerSignal) outerSignal.removeEventListener('abort', onOuterAbort);
+      }
+    })();
+  }
+
   async function call(model, parts, opts) {
     opts = opts || {};
     const note = opts.onNote || function () {};
-    let lastErr = null, noSafety = false;
+    const timeoutMs = Math.max(15000, opts.timeoutMs || 65000);
+    let lastErr = null, noSafety = false, noSchema = false, noThinking = false, forceFast = false;
+    let curMaxTokens = opts.maxTokens || 8192;
+    let totalAttempts = 0;
+    const maxTotal = Math.min(10, Math.max(4, keyStat().usable + 3));
 
     for (const mid of candidates(model)) {
-      const tries = Math.min(8, Math.max(3, keyStat().usable + 2));
-      for (let t = 0; t < tries; t++) {
+      const tries = Math.min(5, Math.max(2, keyStat().usable + 1));
+      let emptyCount = 0;
+      for (let t = 0; t < tries && totalAttempts < maxTotal; t++) {
         if (opts.signal && opts.signal.aborted) throw new Error('Đã dừng');
+        if (keyStat().usable > 0 && keyStat().free === 0) {
+          const waitMs = Math.min(10000, Math.max(800, minCooldownWait()));
+          note(`Tất cả key đang tạm nghỉ quota → chờ ${Math.round(waitMs / 1000)}s…`);
+          await sleep(waitMs, opts.signal);
+          if (opts.signal && opts.signal.aborted) throw new Error('Đã dừng');
+        }
         const key = pickKey();
-        if (!key) throw new Error('Không còn API key khả dụng (tất cả bị từ chối hoặc đang bị phạt).');
+        if (!key) throw new Error('Không còn API key khả dụng (tất cả bị từ chối hoặc không hợp lệ).');
+        totalAttempts++;
+
         let res, raw = '';
         try {
-          res = await fetch(`${API}/models/${encodeURIComponent(mid)}:generateContent`, {
-            method: 'POST', signal: opts.signal,
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-            body: JSON.stringify(reqBody(parts, Object.assign({}, opts, { noSafety })))
-          });
-          raw = await res.text();
+          const out = await fetchWithTimeout(
+            `${API}/models/${encodeURIComponent(mid)}:generateContent`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+              body: JSON.stringify(reqBody(parts, Object.assign({}, opts, {
+                noSafety, noSchema, noThinking, forceFast, maxTokens: curMaxTokens
+              })))
+            },
+            opts.signal,
+            timeoutMs
+          );
+          res = out.res; raw = out.raw;
         } catch (e) {
-          if (e.name === 'AbortError') throw new Error('Đã dừng');
-          lastErr = new Error('Lỗi mạng: ' + e.message); await sleep(600 + t * 400); continue;
+          if (e.message === 'Đã dừng') throw e;
+          penalize(key, 8000);
+          note(`${e.message} (key ${mask(key)}) → đổi key / thử lại.`);
+          lastErr = new Error(e.message);
+          await sleep(500 + t * 350, opts.signal);
+          continue;
         }
+
         let data = null; try { data = JSON.parse(raw); } catch (_) {}
         const msg = (data && data.error && data.error.message) || raw.slice(0, 300);
 
-        if (res.status === 404) { modelDead.add(mid); note(`Model ${mid} không gọi được (404) → thử model khác. ${msg}`); lastErr = new Error(`Model ${mid} bị từ chối (404): ${msg}`); break; }
-        if (res.status === 429) { penalize(key, 60000); note(`Key ${mask(key)} hết quota (429) → đổi key.`); lastErr = new Error('429 quota'); await sleep(700 + t * 500); continue; }
-        if (res.status === 500 || res.status === 503) { penalize(key, 15000); lastErr = new Error('HTTP ' + res.status + ' (quá tải)'); await sleep(800 + t * 600); continue; }
-        if (res.status === 401 || res.status === 403) { killKey(key); note(`Key ${mask(key)} bị từ chối (${res.status}): ${msg}`); lastErr = new Error(`HTTP ${res.status}: ${msg}`); continue; }
-        if (res.status === 400) {
-          if (FEAT.thinking && /thinking/i.test(msg)) { FEAT.thinking = false; note('Model không hỗ trợ chế độ nhanh → tắt, gọi lại.'); continue; }
-          if (FEAT.schema && /schema|response_?mime/i.test(msg)) { FEAT.schema = false; note('Model không nhận schema → bỏ schema, gọi lại.'); continue; }
-
-          if (!noSafety && /safety|BLOCK_NONE|threshold/i.test(msg)) { noSafety = true; note('Bỏ safetySettings rồi thử lại.'); continue; }
-          if (/api[_ ]?key|invalid|credential/i.test(msg)) { killKey(key); note(`Key ${mask(key)} không hợp lệ: ${msg}`); lastErr = new Error('Key không hợp lệ: ' + msg); continue; }
-          lastErr = new Error('HTTP 400: ' + msg); break;
+        if (res.status === 404) {
+          modelDead.add(mid);
+          note(`Model ${mid} không khả dụng (404) → chuyển model dự phòng.`);
+          lastErr = new Error(`Model ${mid} không tồn tại (404): ${msg}`);
+          break;
         }
-        if (!res.ok) { lastErr = new Error(`HTTP ${res.status}: ${msg}`); await sleep(500); continue; }
+        if (res.status === 429) {
+          penalize(key, 45000);
+          note(`Key ${mask(key)} chạm giới hạn 429 → xoay sang key khác.`);
+          lastErr = new Error('Hết hạn mức tạm thời (HTTP 429)');
+          await sleep(keyStat().free > 0 ? 180 : 1200 + t * 500, opts.signal);
+          continue;
+        }
+        if (res.status === 500 || res.status === 502 || res.status === 503 || res.status === 504) {
+          penalize(key, 12000);
+          lastErr = new Error('HTTP ' + res.status + ' (máy chủ Gemini quá tải)');
+          await sleep(700 + t * 500, opts.signal);
+          continue;
+        }
+        if (res.status === 401 || res.status === 403) {
+          killKey(key);
+          note(`Key ${mask(key)} bị từ chối (${res.status}): ${msg}`);
+          lastErr = new Error(`HTTP ${res.status}: ${msg}`);
+          continue;
+        }
+        if (res.status === 400) {
+          if (!noThinking && /thinking/i.test(msg)) { noThinking = true; totalAttempts--; note('Model không nhận tham số thinking → tự tắt và gọi lại.'); continue; }
+          if (!noSchema && /schema|response_?mime/i.test(msg)) { noSchema = true; totalAttempts--; note('Model không nhận responseSchema → tự bỏ schema và gọi lại.'); continue; }
+          if (curMaxTokens > 8192 && /max_?output_?tokens|output token/i.test(msg)) { curMaxTokens = 8192; totalAttempts--; note('Giảm maxOutputTokens về 8192 cho tương thích model.'); continue; }
+          if (!noSafety && /safety|BLOCK_NONE|threshold/i.test(msg)) { noSafety = true; totalAttempts--; note('Tự điều chỉnh safetySettings và gọi lại.'); continue; }
+          if (/api[_ ]?key|invalid|credential/i.test(msg)) { killKey(key); note(`Key ${mask(key)} không hợp lệ: ${msg}`); lastErr = new Error('Key không hợp lệ: ' + msg); continue; }
+          throw new Error('HTTP 400: ' + msg);
+        }
+        if (!res.ok) {
+          lastErr = new Error(`HTTP ${res.status}: ${msg}`);
+          await sleep(400, opts.signal);
+          continue;
+        }
 
         const cand = data && data.candidates && data.candidates[0];
-        const text = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts.map(p => p.text || '').join('').trim() : '';
+        const partsArr = (cand && cand.content && Array.isArray(cand.content.parts)) ? cand.content.parts : [];
+        const text = partsArr.filter(p => !p.thought).map(p => p.text || '').join('').trim()
+          || partsArr.map(p => p.text || '').join('').trim();
         if (!text) {
           const why = (data && data.promptFeedback && data.promptFeedback.blockReason) || (cand && cand.finishReason) || 'rỗng';
+          if (/MAX_TOKENS/i.test(why) && (!forceFast || curMaxTokens < 16384)) {
+            forceFast = true;
+            curMaxTokens = Math.min(24576, Math.max(16384, curMaxTokens * 2));
+            note('Phản hồi chạm trần token suy luận → tự tăng giới hạn token & tắt suy luận rườm rà.');
+            continue;
+          }
+          if (/SAFETY|PROHIBITED|IMAGE_SAFETY|BLOCKLIST/i.test(why)) {
+            throw new Error('Trang bị bộ lọc an toàn Gemini chặn (' + why + ')');
+          }
+          emptyCount++;
+          if (opts.json && (why === 'STOP' || emptyCount >= 2)) {
+            return { text: '{"no_text":true,"lines":[]}', model: mid };
+          }
           lastErr = new Error('Model không trả nội dung (' + why + ')');
-          if (/SAFETY|PROHIBITED|RECITATION/i.test(why)) break;
-          await sleep(500); continue;
+          await sleep(400, opts.signal);
+          continue;
         }
         return { text, model: mid };
       }
@@ -345,13 +449,20 @@
   }
   VB.file = { read: readTextFile, download, docxBlob, saveAs, copy, safeName };
 
-  /* ========================== ẢNH (ASYNC WEBP/JPEG TỐC ĐỘ CAO) ========================== */
+  /* ========================== ẢNH (GIẢI MÃ 1 LẦN · CHỐNG RÒ RỈ & CHỐNG TREO) ========================== */
+  function fnv32(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  }
+
   async function bitmap(blob) {
     if (window.createImageBitmap) { try { return await createImageBitmap(blob); } catch (_) {} }
     return await new Promise((res, rej) => {
       const u = URL.createObjectURL(blob), im = new Image();
-      im.onload = () => { URL.revokeObjectURL(u); res(im); };
-      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('ảnh hỏng')); };
+      const tm = setTimeout(() => { URL.revokeObjectURL(u); rej(new Error('Giải mã ảnh quá thời gian')); }, 20000);
+      im.onload = () => { clearTimeout(tm); URL.revokeObjectURL(u); res(im); };
+      im.onerror = () => { clearTimeout(tm); URL.revokeObjectURL(u); rej(new Error('Ảnh hỏng hoặc định dạng không hỗ trợ')); };
       im.src = u;
     });
   }
@@ -377,38 +488,66 @@
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     drawFn(cv.getContext('2d'));
     if (cv.toBlob) {
-      const bl = await new Promise((r) => cv.toBlob(r, 'image/webp', 0.83));
+      const bl = await Promise.race([
+        new Promise((r) => cv.toBlob(r, 'image/webp', 0.83)),
+        new Promise((r) => setTimeout(() => r(null), 8000))
+      ]);
       if (bl) return { data: await blobToBase64(bl), mime: bl.type || 'image/webp' };
     }
     const u = cv.toDataURL('image/jpeg', 0.85);
     return { data: u.slice(u.indexOf(',') + 1), mime: 'image/jpeg' };
   }
 
-  async function imageParts(blob, maxW, allowSlice) {
+  function inspectBitmap(bm, ow, oh, size) {
+    const tw = 96, th = Math.max(8, Math.min(768, Math.round(96 * oh / Math.max(1, ow))));
+    const cv = document.createElement('canvas'); cv.width = tw; cv.height = th;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(bm, 0, 0, tw, th);
+    const d = cx.getImageData(0, 0, tw, th).data;
+    let sum = 0, sq = 0, mn = 255, mx = 0, q = '';
+    for (let i = 0; i < d.length; i += 4) {
+      const y = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+      sum += y; sq += y * y; if (y < mn) mn = y; if (y > mx) mx = y;
+      q += String.fromCharCode(65 + (y >> 4));
+    }
+    const n = tw * th, mean = sum / n, std = Math.sqrt(Math.max(0, sq / n - mean * mean));
+    return { blank: std < 3 && (mx - mn) < 20, hash: fnv32(q) + '-' + (size || 0) };
+  }
+
+  async function imageParts(blob, maxW, allowSlice, withMeta) {
     const bm = await bitmap(blob);
-    const ow = bm.width || bm.naturalWidth, oh = bm.height || bm.naturalHeight;
-    const sc = ow > maxW ? maxW / ow : 1;
-    const w = Math.max(1, Math.round(ow * sc)), h = Math.max(1, Math.round(oh * sc));
-    if (!(allowSlice && h > w * 2.6)) {
-      const enc = await encodeCanvasFast(w, h, (ctx) => ctx.drawImage(bm, 0, 0, w, h));
-      if (bm.close) bm.close();
-      const res = [enc.data]; res.mime = enc.mime;
-      return res;
+    try {
+      const ow = bm.width || bm.naturalWidth, oh = bm.height || bm.naturalHeight;
+      const meta = withMeta ? inspectBitmap(bm, ow, oh, blob.size) : null;
+      if (meta && meta.blank) {
+        const empty = []; empty.mime = 'image/webp'; empty.blank = true; empty.hash = meta.hash;
+        return empty;
+      }
+      const sc = ow > maxW ? maxW / ow : 1;
+      const w = Math.max(1, Math.round(ow * sc)), h = Math.max(1, Math.round(oh * sc));
+      if (!(allowSlice && h > w * 2.6)) {
+        const enc = await encodeCanvasFast(w, h, (ctx) => ctx.drawImage(bm, 0, 0, w, h));
+        const res = [enc.data]; res.mime = enc.mime;
+        if (meta) { res.blank = false; res.hash = meta.hash; }
+        return res;
+      }
+      const sh = Math.round(w * 1.7), ov = Math.round(sh * 0.08), slices = [];
+      for (let y = 0; y < h; y += sh - ov) {
+        const hh = Math.min(sh, h - y);
+        if (hh < 40 && slices.length) break;
+        slices.push({ y, hh });
+        if (y + hh >= h) break;
+      }
+      const encoded = await Promise.all(slices.map((s) =>
+        encodeCanvasFast(w, s.hh, (ctx) => ctx.drawImage(bm, 0, s.y / sc, ow, s.hh / sc, 0, 0, w, s.hh))
+      ));
+      const out = encoded.map((e) => e.data);
+      out.mime = (encoded[0] && encoded[0].mime) || 'image/jpeg';
+      if (meta) { out.blank = false; out.hash = meta.hash; }
+      return out;
+    } finally {
+      if (bm && bm.close) { try { bm.close(); } catch (_) {} }
     }
-    const sh = Math.round(w * 1.7), ov = Math.round(sh * 0.08), slices = [];
-    for (let y = 0; y < h; y += sh - ov) {
-      const hh = Math.min(sh, h - y);
-      if (hh < 40 && slices.length) break;
-      slices.push({ y, hh });
-      if (y + hh >= h) break;
-    }
-    const encoded = await Promise.all(slices.map((s) =>
-      encodeCanvasFast(w, s.hh, (ctx) => ctx.drawImage(bm, 0, s.y / sc, ow, s.hh / sc, 0, 0, w, s.hh))
-    ));
-    if (bm.close) bm.close();
-    const out = encoded.map((e) => e.data);
-    out.mime = (encoded[0] && encoded[0].mime) || 'image/jpeg';
-    return out;
   }
   VB.img = { parts: imageParts };
 
@@ -440,19 +579,60 @@
   }
   VB.zipToChapters = zipToChapters;
 
-  /* ========================== KHO NGỮ CẢNH ========================== */
+  /* ========================== KHO NGỮ CẢNH THỐNG NHẤT TOÀN HỆ THỐNG ========================== */
   function ctxGet() { try { return localStorage.getItem(LS_CTX) || ''; } catch (_) { return ''; } }
   function ctxSet(t) { try { localStorage.setItem(LS_CTX, t || ''); } catch (e) { alert('Ngữ cảnh quá lớn để lưu: ' + e.message); } window.dispatchEvent(new Event('vbs:ctx')); }
-  function libList() { try { return JSON.parse(localStorage.getItem(LS_LIB) || '[]'); } catch (_) { return []; } }
-  function libSave(name, text) {
-    const lib = libList().filter(x => x.name !== name);
-    lib.unshift({ name, text, at: Date.now() });
-    while (lib.length > 30) lib.pop();
+  function rawLibList() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(LS_LIB) || '[]');
+      return Array.isArray(arr) ? arr.filter(x => x && x.name && x.text) : [];
+    } catch (_) { return []; }
+  }
+  function libList() {
+    const out = [], seen = new Set();
+    const push = (name, text, at, source) => {
+      const nm = String(name || '').trim(), tx = String(text || '').trim();
+      if (!nm || !tx || seen.has(nm)) return;
+      seen.add(nm);
+      out.push({ name: nm, text: tx, at: at || Date.now(), source: source || 'lib' });
+    };
+    rawLibList().forEach(it => push(it.name, it.text, it.at, it.source || 'lib'));
+    // Hợp nhất luôn các file ngữ cảnh người dùng đã nạp ở Trang chính hoặc Dịch hàng loạt
+    try {
+      const ext = JSON.parse(localStorage.getItem('visionbox_ext_v1') || '{}');
+      ((ext.context && ext.context.files) || []).forEach(f => {
+        if (f && f.name && f.text && !/^Hồ sơ Studio hiện hành/.test(f.name)) push(f.name, f.text, f.at || Date.now(), 'main');
+      });
+    } catch (_) {}
+    try {
+      const adv = JSON.parse(localStorage.getItem('vbs_batch_adv_v1') || '{}');
+      (adv.files || []).forEach(f => { if (f && f.name && f.text) push(f.name, f.text, f.at || Date.now(), 'batch'); });
+    } catch (_) {}
+    try {
+      const oldLib = JSON.parse(localStorage.getItem('visionbox_ctxlib_v1') || '{}');
+      (oldLib.items || []).forEach(it => { if (it && it.name && it.text) push(it.name, it.text, it.savedAt || Date.now(), 'ctxlib'); });
+    } catch (_) {}
+    return out;
+  }
+  function libSave(name, text, source) {
+    const nm = String(name || '').trim() || 'Hồ sơ ngữ cảnh';
+    const tx = String(text || '').trim();
+    if (!tx) return libList();
+    const lib = rawLibList().filter(x => x.name !== nm);
+    lib.unshift({ name: nm, text: tx, at: Date.now(), source: source || 'lib' });
+    while (lib.length > 40) lib.pop();
     try { localStorage.setItem(LS_LIB, JSON.stringify(lib)); }
     catch (e) { alert('Không lưu được vào thư viện (hết dung lượng trình duyệt): ' + e.message); }
-    return lib;
+    window.dispatchEvent(new Event('vbs:ctx'));
+    return libList();
   }
-  VB.ctx = { get: ctxGet, set: ctxSet, libList, libSave };
+  function libRemove(name) {
+    const lib = rawLibList().filter(x => x.name !== name);
+    try { localStorage.setItem(LS_LIB, JSON.stringify(lib)); } catch (_) {}
+    window.dispatchEvent(new Event('vbs:ctx'));
+    return libList();
+  }
+  VB.ctx = { get: ctxGet, set: ctxSet, libList, libSave, libRemove };
 
   /* ========================== NAV ========================== */
   const PAGES = [

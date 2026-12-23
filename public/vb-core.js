@@ -386,40 +386,26 @@
     if (files.length) {
       let ref = files.map(f => '<<< FILE: ' + f.name + ' >>>\n' + f.text.trim()).join('\n\n');
       if (ref.length > MAX_CTX_CHARS) ref = '…(đã cắt bớt phần đầu)…\n' + ref.slice(-MAX_CTX_CHARS);
-      b.push('REFERENCE MATERIAL (context file, previous chapters, character sheet…):\n' + ref);
+      b.push('PROJECT BIBLE / REFERENCE FILES:\n' + ref);
     }
     if (!b.length) return '';
-    return `--- STORY CONTEXT (reference only — do NOT translate, do NOT output any part of this block) ---
+    return `--- STORY CONTEXT (AUTHORITATIVE REFERENCE — never translate or output this block) ---
 ${b.join('\n\n')}
 
-HOW TO USE THIS CONTEXT
-1. Names, nicknames, honorifics, FORMS OF ADDRESS (xưng hô) and special terms must match this document EXACTLY. The pair table (PHẦN 4) overrides your own instinct.
-2. If a source word appears in the original-script lookup table (PHẦN 7), use the exact rendering listed there.
-3. Match the established tone, register and each character's individual voice.
-4. Use the context only to disambiguate (gender, who speaks to whom, past events). NEVER add information absent from the current page.
-5. The context NEVER changes the required output format, the number of lines, or their order.
+MANDATORY CONTEXT APPLICATION RULES
+1. Character names/gender (PHẦN 3), bidirectional pronoun pairs A → B (PHẦN 4), standardized glossary terms (PHẦN 5), character voices & raw-script lookup table (PHẦN 7), and translation cautions (PHẦN 8) OVERRIDE guesswork.
+2. Match the established register, tone, and each character's unique verbal fingerprint.
+3. Use context ONLY to disambiguate speaker, listener, gender, pronouns, and terms — NEVER add lore absent from the current page, and NEVER change line count or line order.
 --- END STORY CONTEXT ---`;
   }
 
-  /** Khối "nhìn ảnh để chọn xưng hô + khớp bóng thoại" — dùng cho MỌI prompt dịch */
+  /** Khối định hướng nhìn ảnh gọn, chính xác, không trùng lặp với renderer.js */
   function buildVisionBlock(targetName, order) {
     const dst = targetName || 'the target language';
     const ord = order || 'the natural reading order of this comic';
-    return `--- VISUAL GROUNDING & FORMS OF ADDRESS (silent analysis — never output any of it) ---
-STEP 1 — MAP LINES TO BUBBLES
-- Look at the page image. Find every speech bubble, thought bubble, caption box and on-panel text, in ${ord}. Count them.
-- Script line 1 = the 1st text unit in that order, line 2 = the 2nd, and so on. Verify each line against its bubble using length, punctuation and wording. If a line clearly belongs to a different bubble than its position suggests, still keep the given line order, but translate that line using the context of the bubble it truly matches.
-- A bubble's tail points at its speaker. Thought bubbles (cloud/dotted) are inner monologue: render them as inner voice, not as spoken dialogue. Caption boxes are narration: use narrative register, never a spoken tone.
-
-STEP 2 — READ THE PEOPLE, THEN CHOOSE THE PRONOUNS
-For each bubble decide from the ART, not only from the words: who speaks, who they speak to (eye line, body facing, panel layout), apparent age gap, gender, uniform / rank / clothing, social setting (school, office, court, battlefield, family home), facial expression and emotional intensity (calm, shouting, crying, mocking, pleading).
-- Then choose the correct pair of ${dst} first/second-person pronouns and terms of address for that speaker→listener pair.
-- KEEP THE PAIR STABLE for the whole page and consistent with the STORY CONTEXT block. Only switch pair when the art itself shows the relationship shifting (sudden rage, sudden intimacy, a reveal) — that is meaningful, not noise.
-- Speaking to a crowd, to oneself, or to an unseen person uses the neutral pair defined by the context; never invent a familiar pair for a stranger.
-- Honorific suffixes and rank words in the source are evidence about the relationship: read them, then express the same social distance naturally in ${dst} instead of transliterating blindly.
-
-STEP 3 — MATCH THE BUBBLE, NOT THE DICTIONARY
-- A small bubble needs a short line; a large jagged bubble needs a shout; a trailing bubble needs an unfinished sentence. Fit the length and the energy of the drawn bubble.
+    return `--- VISUAL SPEAKER & PRONOUN GROUNDING (silent — never output) ---
+1. Map OCR line 1..N to the bubbles/boxes on the page in ${ord}. Follow bubble tails for speaker, eye-line/facing for listener, cloud/dotted outlines for inner monologue, and rectangular/floating captions for narrative prose.
+2. Lock ${dst} 2-way pronoun pairs from visual age, gender, uniform/rank, posture, and emotion + raw pronouns/honorifics + STORY CONTEXT. Keep pairs stable across the whole page unless the art shows a clear emotional break.
 --- END VISUAL GROUNDING ---`;
   }
 

@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<script>try{var t=localStorage.getItem('vx_theme');if(!t){var c=JSON.parse(localStorage.getItem('visionbox_config_cache_v1')||'{}');t=c.theme||(c.darkMode===false?'light':'dark');if(t)localStorage.setItem('vx_theme',t)}if(t==='light')document.documentElement.classList.add('vx-light')}catch(e){}</script>
+<style>html{background:#14161c;color:#e8e6e1}html.vx-light{background:#f6f6f8;color:#16181d}</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14161c">
+  <title>VisionBox</title>
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="vb-extra.css">
+  <link rel="stylesheet" href="assets/vx-theme.css">
+  <link rel="stylesheet" href="assets/vx-proofread.css">
+</head>
+<body>
+<script>try{if(document.documentElement.classList.contains('vx-light'))document.body.classList.add('light-theme')}catch(e){}</script>
+
+<header class="vbs-top">
+  <div>
+    <h1>Hiệu đính · Chuẩn hóa bản dịch &amp; Xưng hô hàng loạt</h1>
+    <p class="vbs-hint">Nạp trước Ngữ cảnh / Series Bible · Tách rời từng pha xử lý · Xem trước 3 cột (Ảnh Raw · Bản dịch nạp vào · Bản AI hiệu đính) kèm Tab chương</p>
+  </div>
+</header>
+<nav class="vbs-nav"></nav>
+
+<main class="vbs-main vxp-main">
+  <!-- ==================== BƯỚC 1: NẠP DỮ LIỆU & GHÉP CHƯƠNG RAW ==================== -->
+  <details class="vbs-card vxp-step" id="p-step-1" open>
+    <summary class="vxp-step-head">
+      <h2>1. Nạp dữ liệu &amp; Ghép chương Raw</h2>
+      <div class="vxp-step-meta">
+        <span class="vx-chip" id="p-step1-badge">0 chương · 0 thư mục Raw</span>
+        <span class="vxp-caret">▾</span>
+      </div>
+    </summary>
+    <div class="vxp-step-body">
+      <div class="vbs-drop" id="p-drop">
+        <p>Kéo &amp; thả <b>file bản dịch (.txt / .docx / _TAT-CA.txt)</b> cùng <b>thư mục ảnh Raw</b> hoặc <b>.zip / .cbz</b> vào đây, hoặc</p>
+        <div class="vbs-row" style="justify-content:center">
+          <label class="vbs-btn primary" for="p-in-trans">📝 Nạp bản dịch (.TXT / .DOCX)</label>
+          <input type="file" id="p-in-trans" accept=".txt,.docx" multiple hidden>
+
+          <label class="vbs-btn" for="p-in-raw-dir">📁 Thư mục ảnh Raw</label>
+          <input type="file" id="p-in-raw-dir" webkitdirectory directory multiple hidden>
+
+          <label class="vbs-btn" for="p-in-raw-zip">🗜 Raw .ZIP / .CBZ</label>
+          <input type="file" id="p-in-raw-zip" accept=".zip,.cbz,application/zip" multiple hidden>
+
+          <label class="vbs-btn" for="p-in-raw-imgs">🖼 Ảnh Raw lẻ</label>
+          <input type="file" id="p-in-raw-imgs" accept="image/*" multiple hidden>
+
+          <button type="button" class="vbs-btn" id="p-btn-demo">📄 Nạp mẫu thử (3 chương)</button>
+          <button type="button" class="vbs-btn danger" id="p-btn-clear-all" hidden>Xoá danh sách</button>
+        </div>
+        <p class="vbs-hint">Tự động tách file gộp nhiều chương (<code>_TAT-CA.txt</code>) thành từng tab chương riêng &amp; tự ghép thư mục ảnh Raw theo số chương (<code>Chap 11</code> ↔ <code>chap_011.txt</code>, khớp cả lệch đuôi <code>.jpg/.png/.webp</code>).</p>
+      </div>
+
+      <div class="vxp-table-wrap" id="p-table-wrap" hidden>
+        <div class="vxp-table-bar">
+          <button type="button" class="vbs-btn" id="p-sel-all" style="padding:5px 10px;font-size:12px">☑ Chọn tất cả</button>
+          <button type="button" class="vbs-btn" id="p-sel-none" style="padding:5px 10px;font-size:12px">☐ Bỏ chọn</button>
+          <button type="button" class="vbs-btn" id="p-sel-pending" style="padding:5px 10px;font-size:12px">⏳ Chọn chap chưa xong</button>
+          <span class="vbs-sp"></span>
+          <span class="vbs-hint" id="p-table-hint">Bấm vào tên chương để mở tab xem trước 3 cột bên dưới.</span>
+        </div>
+        <div class="vxp-table-scroll">
+          <table class="vxp-table">
+            <thead>
+              <tr>
+                <th style="width:36px">Chọn</th>
+                <th style="width:76px">Chap</th>
+                <th>Tên chương / Tab</th>
+                <th style="width:150px">Quy mô</th>
+                <th style="width:230px">Thư mục ảnh Raw ghép kèm</th>
+                <th style="width:140px">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="p-chap-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <!-- ==================== BƯỚC 2: NẠP TRƯỚC NGỮ CẢNH & SERIES BIBLE (ĐỘC LẬP) ==================== -->
+  <details class="vbs-card vxp-step" id="p-step-2" open>
+    <summary class="vxp-step-head">
+      <h2>2. Nạp trước Ngữ cảnh &amp; Series Bible (Tách riêng)</h2>
+      <div class="vxp-step-meta">
+        <span class="vx-chip" id="p-ctx-badge">Chưa nạp ngữ cảnh</span>
+        <span class="vxp-caret">▾</span>
+      </div>
+    </summary>
+    <div class="vxp-step-body">
+      <div class="vxp-preload-bar">
+        <b style="font-size:12.5px;white-space:nowrap">📚 Nạp trước từ Kho Context:</b>
+        <select id="p-ctx-preset"></select>
+        <button type="button" class="vbs-btn primary" id="p-btn-load-preset">📥 Nạp ngữ cảnh đã chọn</button>
+        <label class="vbs-btn" for="p-in-ctx-file">📄 Nạp file (.txt/.docx/.json)</label>
+        <input type="file" id="p-in-ctx-file" accept=".txt,.md,.docx,.json" hidden>
+        <button type="button" class="vbs-btn" id="p-btn-save-lib" title="Lưu Series Bible hiện tại vào Kho Context dùng chung toàn VisionBox">💾 Lưu vào Kho Context</button>
+        <button type="button" class="vbs-btn" id="p-btn-export-bible">⬇ Xuất .json</button>
+        <button type="button" class="vbs-btn danger" id="p-btn-clear-bible">Xoá trắng</button>
+      </div>
+
+      <div class="vbs-grid2">
+        <div class="vbs-field">
+          <label for="p-series">Tên bộ truyện (dùng để tra cứu nhân vật chính chủ hoặc gợi ý cho AI)</label>
+          <div class="vbs-row" style="margin:0">
+            <input type="text" id="p-series" placeholder="VD: Sousou no Frieren, Eiyuu Shoujo to Noroware no Gin Hime…" style="flex:1 1 200px">
+            <button type="button" class="vbs-btn" id="p-btn-lookup">🔎 Tra cứu chính chủ</button>
+          </div>
+          <div id="p-suggest" class="vbs-row" style="margin:6px 0 0"></div>
+        </div>
+        <div class="vbs-field">
+          <label for="p-notes">Ghi chú biên tập bắt buộc (ưu tiên cao nhất khi hiệu đính)</label>
+          <input type="text" id="p-notes" placeholder="VD: Anastasia là nữ gọi chị-em; giữ hậu tố -sama cho danh hiệu quý tộc…">
+        </div>
+      </div>
+
+      <div class="vxp-meta-box" id="p-meta-box">
+        <img id="p-meta-cover" alt="">
+        <div style="flex:1 1 auto;min-width:0">
+          <div class="vbs-row" style="margin:0 0 4px">
+            <b id="p-meta-title" style="font-size:13.5px"></b>
+            <span class="vx-chip ok" id="p-meta-count"></span>
+            <span class="vbs-sp"></span>
+            <button type="button" class="vbs-btn danger" id="p-meta-clear" style="padding:3px 9px;font-size:11.5px">Bỏ dữ liệu tra cứu</button>
+          </div>
+          <div class="vbs-hint" id="p-meta-desc" style="max-height:56px;overflow:auto"></div>
+        </div>
+      </div>
+
+      <div class="vbs-row" style="margin-top:6px">
+        <button type="button" class="vbs-btn primary" id="p-btn-build-bible">🔍 Pha A: AI Phân tích chương đã nạp &amp; Tạo / Bổ sung Series Bible</button>
+        <span class="vbs-hint">Chạy độc lập với bước hiệu đính — bạn có thể nạp sẵn file Context, hoặc bấm nút này để AI quét thoại tạo bảng xưng hô rồi sửa tay tùy ý.</span>
+      </div>
+
+      <div class="vxp-bible-grid">
+        <div class="vxp-bible-col">
+          <label for="p-bible-summary"><span>Bối cảnh &amp; Định hướng văn phong</span></label>
+          <textarea id="p-bible-summary" rows="6" placeholder="Bối cảnh thế giới, thể loại, giọng thoại tự nhiên tiếng Việt…"></textarea>
+        </div>
+        <div class="vxp-bible-col">
+          <label for="p-bible-chars"><span>Nhân vật &amp; Ma trận xưng hô 2 chiều</span></label>
+          <textarea id="p-bible-chars" rows="6" placeholder="Tên chuẩn | Giới tính | Vai trò | A ↔ B xưng hô thế nào…"></textarea>
+        </div>
+        <div class="vxp-bible-col">
+          <label for="p-bible-glossary"><span>Tên riêng &amp; Thuật ngữ chuẩn hóa</span></label>
+          <textarea id="p-bible-glossary" rows="6" placeholder="Từ gốc -> Bản dịch chuẩn (địa danh, chiêu thức, tổ chức)…"></textarea>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <!-- ==================== BƯỚC 3: CẤU HÌNH CHẠY HIỆU ĐÍNH & ĐIỀU KHIỂN HÀNG LOẠT ==================== -->
+  <section class="vbs-card" id="p-step-3">
+    <div class="vbs-row" style="margin:0 0 10px">
+      <h2 style="margin:0"><span class="vx-step">3</span> Chạy Hiệu đính &amp; Điều khiển Hàng loạt</h2>
+      <span class="vbs-sp"></span>
+      <span class="vx-chip ok" id="p-target-badge">Sẵn sàng</span>
+    </div>
+
+    <div class="vbs-grid3">
+      <div class="vbs-field">
+        <label for="p-provider">Nguồn AI xử lý</label>
+        <select id="p-provider">
+          <option value="gemini">Gemini Multi-Key Pool (VisionBox)</option>
+          <option value="openai">OpenAI-Compatible API (Custom Base URL)</option>
+        </select>
+      </div>
+
+      <div class="vbs-field" id="p-gemini-model-wrap">
+        <label for="p-model">Model Gemini (xoay vòng đa key)</label>
+        <div class="vbs-row" style="margin:0;flex-wrap:nowrap">
+          <select id="p-model" data-model style="flex:1 1 auto"></select>
+          <button type="button" class="vbs-btn" id="p-btn-keys" title="Mở hộp quản lý Gemini API Keys">🔑 Keys</button>
+        </div>
+      </div>
+
+      <div class="vbs-field">
+        <label for="p-chap-limit">Số chap thực hiện mỗi đợt (0 = Tất cả)</label>
+        <div class="vxp-limit-wrap">
+          <input type="number" id="p-chap-limit" min="0" max="999" value="0" title="Nhập 0 để chạy hết các chap đã chọn, hoặc nhập số chap muốn chạy (VD: 1, 3, 5)">
+          <div class="vxp-preset-chips" id="p-limit-presets">
+            <button type="button" class="vxp-preset-chip on" data-limit="0">Tất cả</button>
+            <button type="button" class="vxp-preset-chip" data-limit="1">1 chap</button>
+            <button type="button" class="vxp-preset-chip" data-limit="2">2 chap</button>
+            <button type="button" class="vxp-preset-chip" data-limit="3">3 chap</button>
+            <button type="button" class="vxp-preset-chip" data-limit="5">5 chap</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="vbs-field">
+        <label>Giới hạn khoảng chương (tùy chọn)</label>
+        <div class="vbs-row" style="margin:0;flex-wrap:nowrap">
+          <input type="number" id="p-chap-from" placeholder="Từ chap…" step="any">
+          <span class="vbs-hint">→</span>
+          <input type="number" id="p-chap-to" placeholder="Đến chap…" step="any">
+        </div>
+      </div>
+
+      <div class="vbs-field">
+        <label for="p-batch-pages">Số trang gộp mỗi lượt gọi AI</label>
+        <select id="p-batch-pages">
+          <option value="3">3 trang / lượt (kỹ nhất, hợp Vision)</option>
+          <option value="4">4 trang / lượt</option>
+          <option value="6" selected>6 trang / lượt (cân bằng tối ưu)</option>
+          <option value="8">8 trang / lượt (nhanh)</option>
+          <option value="10">10 trang / lượt (siêu tốc)</option>
+        </select>
+      </div>
+
+      <div class="vbs-field">
+        <label for="p-conc">Số luồng song song</label>
+        <select id="p-conc">
+          <option value="auto" selected>Tự động theo số API Key</option>
+          <option value="1">1 luồng (tuần tự)</option>
+          <option value="2">2 luồng</option>
+          <option value="3">3 luồng</option>
+          <option value="4">4 luồng</option>
+          <option value="6">6 luồng</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Hộp cấu hình OpenAI-Compatible khi chọn provider = openai -->
+    <div class="vxp-oa-box" id="p-oa-box" hidden>
+      <div class="vbs-grid3">
+        <div class="vbs-field">
+          <label for="p-oa-url">API Base URL</label>
+          <input type="text" id="p-oa-url" placeholder="https://api-a6api.asia/v1">
+        </div>
+        <div class="vbs-field">
+          <label for="p-oa-key">API Key (Bearer)</label>
+          <input type="password" id="p-oa-key" placeholder="sk-..." style="width:100%;height:38px;background:var(--bg3);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:8px 10px">
+        </div>
+        <div class="vbs-field">
+          <label for="p-oa-model">Model Name</label>
+          <div class="vbs-row" style="margin:0;flex-wrap:nowrap">
+            <input type="text" id="p-oa-model" placeholder="gpt-5.2-sol">
+            <button type="button" class="vbs-btn" id="p-btn-oa-test">🔌 Test</button>
+          </div>
+        </div>
+      </div>
+      <div class="vbs-field" style="margin-bottom:0">
+        <label for="p-oa-proxy">CORS Proxy Prefix (để trống nếu endpoint đã mở CORS)</label>
+        <input type="text" id="p-oa-proxy" placeholder="VD: https://corsproxy.io/?">
+      </div>
+    </div>
+
+    <div class="vbs-row" style="margin-top:6px">
+      <label class="vbs-inline" title="Đính kèm ảnh Raw nén nhẹ của từng trang để AI nhìn khung tranh, biểu cảm và xác định người nói">
+        <input type="checkbox" id="p-use-vision"> 👁 Đối chiếu trực tiếp ảnh Raw (Vision)
+      </label>
+      <label class="vbs-inline" title="Áp dụng quy tắc gọt câu thoại gọn, tự nhiên như văn nói manga (Strunk's Elements of Style)">
+        <input type="checkbox" id="p-use-style" checked> ✨ Gọt thoại tự nhiên (Elements of Style)
+      </label>
+      <label class="vbs-inline" title="Mặc định chạy hàng loạt sẽ ưu tiên các chương chưa xong để tiết kiệm token; tích ô này nếu muốn chạy đè lại từ đầu">
+        <input type="checkbox" id="p-rerun-done"> ↻ Chạy lại cả chương đã hoàn tất
+      </label>
+    </div>
+
+    <div class="vbs-row" style="margin-top:12px">
+      <button type="button" class="vbs-btn" id="p-btn-run-current">✨ Pha B1: Hiệu đính Tab đang mở</button>
+      <button type="button" class="vbs-btn primary" id="p-btn-run-batch">🚀 Pha B2: Chạy hàng loạt</button>
+      <button type="button" class="vbs-btn danger" id="p-btn-stop" disabled>■ Dừng</button>
+      <span class="vbs-sp"></span>
+      <button type="button" class="vbs-btn" id="p-btn-toggle-log" style="padding:6px 11px;font-size:12px">📜 Nhật ký xử lý</button>
+    </div>
+
+    <div id="p-prog-wrap" hidden>
+      <div class="vbs-progress"><div id="p-prog-bar"></div></div>
+      <div class="vbs-row" style="margin:4px 0 0;justify-content:space-between">
+        <span class="vbs-hint" id="p-prog-text">Đang chuẩn bị…</span>
+        <span class="vbs-hint" id="p-prog-pct" style="font-family:var(--font-mono)">0%</span>
+      </div>
+    </div>
+
+    <div class="vbs-log" id="p-log" hidden></div>
+  </section>
+
+  <!-- ==================== KHÔNG GIAN XEM TRƯỚC 3 CỘT & TAB CHƯƠNG (CHUẨN DỊCH MANGA) ==================== -->
+  <section class="vxp-workspace" id="p-workspace">
+    <!-- Thanh Tab chương giống hệt Dịch manga (#chapter-tabs .ctabs) -->
+    <div id="p-chapter-tabs" class="ctabs" hidden></div>
+
+    <!-- Thanh điều khiển xem trước & lưu file của chương đang mở -->
+    <div class="vxp-toolbar" id="p-toolbar" hidden>
+      <div class="vxp-toolbar-left">
+        <span class="vxp-stat-pill" id="p-active-stats">0 trang · 0/0 dòng đã sửa</span>
+
+        <div class="vx-seg" id="p-filter-seg" role="tablist" aria-label="Bộ lọc dòng hiển thị">
+          <button type="button" class="on" data-filter="all">Tất cả trang</button>
+          <button type="button" data-filter="changed">Chỉ dòng đã sửa</button>
+        </div>
+
+        <label class="vbs-inline" style="font-size:12.5px">
+          <input type="checkbox" id="p-show-raw" checked> Hiện dòng <code>*raw</code>
+        </label>
+
+        <div class="font-size-control" title="Cỡ chữ cột đối chiếu">
+          <button type="button" class="icon-btn font-size-btn" id="p-font-dec">−</button>
+          <span class="font-size-value" id="p-font-val">14px</span>
+          <button type="button" class="icon-btn font-size-btn" id="p-font-inc">+</button>
+        </div>
+      </div>
+
+      <div class="vxp-toolbar-right">
+        <button type="button" class="btn btn-secondary" id="p-btn-accept-all" style="padding:6px 11px;font-size:12px" title="Áp dụng toàn bộ câu AI đã sửa trong chương này">✨ Dùng AI cả chương</button>
+        <button type="button" class="btn btn-secondary" id="p-btn-revert-all" style="padding:6px 11px;font-size:12px" title="Giữ toàn bộ câu dịch gốc của chương này">↩ Giữ gốc cả chương</button>
+
+        <label class="vbs-inline" style="font-size:12.5px" title="Kèm dòng *raw khi xuất file .txt / .docx / .zip">
+          <input type="checkbox" id="p-out-bilingual" checked> Xuất song ngữ
+        </label>
+
+        <button type="button" class="btn btn-secondary" id="p-btn-copy-chap" style="padding:6px 12px;font-size:12px">📋 Copy chương</button>
+        <button type="button" class="btn btn-secondary" id="p-btn-dl-txt" style="padding:6px 12px;font-size:12px">⬇ .txt</button>
+        <button type="button" class="btn btn-secondary" id="p-btn-dl-docx" style="padding:6px 12px;font-size:12px">⬇ .docx</button>
+        <button type="button" class="btn btn-primary" id="p-btn-dl-zip" style="padding:6px 13px;font-size:12px">📦 Tải tất cả (.ZIP)</button>
+      </div>
+    </div>
+
+    <!-- Danh sách thẻ 3 cột .manga-item (Trái: Ảnh Raw | Giữa: Bản dịch nạp vào | Phải: Bản AI hiệu đính) -->
+    <div id="p-results">
+      <div class="placeholder">
+        <p>Chưa có chương nào được nạp — kéo thả file bản dịch (<code>.txt</code>, <code>.docx</code>) cùng thư mục/ZIP ảnh Raw vào khung Bước 1, hoặc bấm <b>📄 Nạp mẫu thử (3 chương)</b> để trải nghiệm ngay.</p>
+      </div>
+    </div>
+
+    <!-- Khung tổng hợp toàn chương trước khi lưu (giống Dịch manga) -->
+    <section class="summary" id="p-summary" style="padding:8px 0 0" hidden>
+      <div class="summary-col">
+        <div class="summary-head">
+          <span>Tổng hợp — Bản dịch nạp vào (chương đang mở)</span>
+          <div class="summary-head-actions">
+            <button type="button" class="copy-btn" id="p-copy-orig-all">Copy</button>
+          </div>
+        </div>
+        <pre id="p-sum-orig" class="summary-body"></pre>
+      </div>
+      <div class="summary-col">
+        <div class="summary-head">
+          <span>Tổng hợp — Bản đã qua AI hiệu đính (sẵn sàng lưu)</span>
+          <div class="summary-head-actions">
+            <button type="button" class="copy-btn" id="p-copy-rev-all">Copy</button>
+          </div>
+        </div>
+        <pre id="p-sum-rev" class="summary-body"></pre>
+      </div>
+    </section>
+  </section>
+</main>
+
+<!-- Nút nhảy trang nhanh góc dưới phải -->
+<div class="vxp-fab" id="p-fab" hidden>
+  <div class="vxp-fab-menu" id="p-fab-menu"></div>
+  <button type="button" class="btn btn-primary" id="p-fab-btn" style="border-radius:999px;padding:9px 15px;box-shadow:0 10px 28px rgba(0,0,0,.4)">🧭 Nhảy trang</button>
+</div>
+
+<!-- Lightbox phóng to ảnh Raw -->
+<div class="vxp-zoom-modal" id="p-zoom-modal">
+  <div class="vxp-zoom-head">
+    <b id="p-zoom-title" style="font-family:var(--font-mono);font-size:13px"></b>
+    <button type="button" class="vbs-btn" id="p-zoom-close" style="padding:5px 12px">✕ Đóng (Esc)</button>
+  </div>
+  <div class="vxp-zoom-body" id="p-zoom-body">
+    <img id="p-zoom-img" alt="Raw preview">
+  </div>
+</div>
+
+<script src="jszip.min.js"></script>
+<script src="style-guide.js"></script>
+<script src="vb-models.js"></script>
+<script src="vb-shared.js"></script>
+<script src="assets/vx-proof-parser.js"></script>
+<script src="assets/vx-proof-engine.js"></script>
+<script src="assets/vx-proof-ui.js"></script>
+<script src="assets/vx-shell.js"></script>
+</body>
+</html>

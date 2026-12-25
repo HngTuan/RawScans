@@ -188,15 +188,10 @@
     return (await file.text()).trim();
   }
 
-  // ---------- handoff sang trang Gop ban dich ----------
-  const SLOT = { a: 'visionbox_merge_slot_a', b: 'visionbox_merge_slot_b' };
-  const setSlot = (k, v) => { try { localStorage.setItem(SLOT[k], v); return true; } catch (e) { return false; } };
-  const getSlot = k => { try { return localStorage.getItem(SLOT[k]) || ''; } catch (e) { return ''; } };
-
   window.VB.FMT = {
     chapHeader, pageHeader, buildChapterText, buildFileText, parseTransText, splitBilingual,
     readPagesFromDOM, readTextBlock, download, downloadBlob, buildDocxBlob, readAnyFile,
-    safeName, setSlot, getSlot
+    safeName
   };
 
   // ================= UI tren trang chinh =================

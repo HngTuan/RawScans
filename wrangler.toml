@@ -1,14 +1,3 @@
 name = "rawscans"
 pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"
-
-[vars]
-# Thời gian cache trên Cloudflare Edge (giây).
-LATEST_TTL = "900"
-
-# (Tuỳ chọn) Bật mã đồng bộ ngắn 8 ký tự giữa các thiết bị:
-#   npx wrangler kv namespace create VB_SYNC
-# rồi bỏ comment 3 dòng dưới và dán id vào.
-# [[kv_namespaces]]
-# binding = "VB_SYNC"
-# id = "<KV_NAMESPACE_ID>"

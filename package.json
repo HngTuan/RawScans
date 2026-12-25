@@ -2,7 +2,7 @@
   "name": "rawscans",
   "version": "2.0.0",
   "private": true,
-  "description": "VisionBox — Dịch manga bằng Gemini AI, Context 8 phần",
+  "description": "VisionBox — Dịch manga, Hiệu đính bản dịch hàng loạt, Context 8 phần",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

@@ -992,24 +992,8 @@
     window.addEventListener('beforeunload', (e) => { if (S.running) { e.preventDefault(); e.returnValue = ''; } });
   }
 
-  /* ------------------------- Khởi động & nhận seed ------------------------- */
+  /* ------------------------- Khởi động ------------------------- */
   renderGenres(); bind(); refreshLib(); renderSrc(); renderOutputInspector();
-
-  try {
-    const rawSeed = sessionStorage.getItem('vx_studio_seed');
-    if (rawSeed) {
-      sessionStorage.removeItem('vx_studio_seed');
-      const seed = JSON.parse(rawSeed);
-      if (seed && seed.id) {
-        if (seed.characters && seed.characters.length) applyMeta(seed);
-        else {
-          const t = seed.title && (seed.title.english || seed.title.romaji || seed.title.native);
-          if (t) $('c-series').value = t;
-          lookupOfficial(seed.id);
-        }
-      }
-    }
-  } catch (_) {}
 
   if ($('c-autobase').checked && !S.base) {
     const cur = VB.ctx.get();

@@ -2,8 +2,9 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const PUB = new URL('../public', import.meta.url).pathname;
+const PUB = fileURLToPath(new URL('../public', import.meta.url));
 
 const hash = createHash('sha256');
 

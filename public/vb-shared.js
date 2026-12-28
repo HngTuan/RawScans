@@ -636,7 +636,6 @@
 
   /* ========================== NAV ========================== */
   const PAGES = [
-    { f: 'proofread.html', t: '✨ Hiệu đính' },
     { f: 'context.html', t: '📚 Context' },
     { f: 'batch.html', t: '📦 Dịch hàng loạt' }
   ];

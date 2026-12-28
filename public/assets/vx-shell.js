@@ -1,6 +1,6 @@
 /* =============================================================================
  * vx-shell.js — khung dùng chung cho mọi trang VisionBox (Cloudflare Pages)
- *  - App bar + điều hướng thống nhất 4 tab (Dịch manga · Hiệu đính · Context · Dịch hàng loạt)
+ *  - App bar + điều hướng thống nhất 4 tab (Dịch manga · Context · Dịch hàng loạt · Xóa chữ)
  *  - Đồng bộ giao diện sáng/tối + hiệu ứng lan tròn mượt mà giữa các trang
  *  - Service worker: cache tăng tốc, tự thông báo khi có bản cập nhật mới
  * ========================================================================== */
@@ -13,9 +13,9 @@
   const here = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/i, '') || 'index';
   const ICON = {
     translate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>',
-    proofread: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>',
     studio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/><path d="M19 17v4"/><path d="M17 19h4"/></svg>',
     batch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+    clean: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4L13.3 4.7a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21z"/><path d="M22 21H7"/><path d="m5 12 8 8"/></svg>',
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
     logo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>'
@@ -23,9 +23,9 @@
 
   const PAGES = [
     { key: 'index', href: 'index.html', label: 'Dịch manga', icon: ICON.translate },
-    { key: 'proofread', href: 'proofread.html', label: 'Hiệu đính', icon: ICON.proofread },
     { key: 'context', href: 'context.html', label: 'Context', icon: ICON.studio },
-    { key: 'batch', href: 'batch.html', label: 'Dịch hàng loạt', icon: ICON.batch }
+    { key: 'batch', href: 'batch.html', label: 'Dịch hàng loạt', icon: ICON.batch },
+    { key: 'clean', href: 'clean.html', label: 'Xóa chữ', icon: ICON.clean }
   ];
 
   /* ============================== TOAST ============================== */
@@ -139,7 +139,7 @@
 
   function enhancePage() {
     document.body.classList.add('vx-page', 'vx-' + (here === 'index' ? 'home' : here));
-    document.querySelectorAll('.vbs-card > h2, .vxp-step-head > h2').forEach(h => {
+    document.querySelectorAll('.vbs-card > h2').forEach(h => {
       const m = /^(\d+)\.\s*/.exec(h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.nodeValue : '');
       if (m) {
         h.firstChild.nodeValue = h.firstChild.nodeValue.slice(m[0].length);
@@ -157,7 +157,7 @@
       (window.VBS && (
         (VBS.batch && VBS.batch.state && VBS.batch.state.running) ||
         (VBS.context && VBS.context.running) ||
-        (VBS.proof && VBS.proof.state && VBS.proof.state.running)
+        (VBS.clean && VBS.clean.running)
       )) ||
       document.querySelector('.manga-item.processing, .status-processing')
     );

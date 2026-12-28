@@ -1,7 +1,7 @@
 /* =====================================================================
    vb-extra.css — VisionBox
    PHẦN A: index.html  → hộp ⚙ Nâng cao, thanh xuất chuẩn, song ngữ (class vb-*)
-   PHẦN B: proofread.html / context.html / batch.html (class vbs-*)
+   PHẦN B: context.html / batch.html (class vbs-*)
            Mọi rule toàn cục của phần B chỉ áp dụng cho trang có .vbs-main
            nên KHÔNG ảnh hưởng styles.css của trang chính.
    ===================================================================== */
@@ -167,7 +167,7 @@ p.vb-hint{margin:0 0 14px}
 }
 
 /* ================================================================
-   PHẦN B — proofread.html / context.html / batch.html (vbs-*)
+   PHẦN B — context.html / batch.html (vbs-*)
    ================================================================ */
 *{box-sizing:border-box}
 

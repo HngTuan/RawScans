@@ -10,17 +10,15 @@ const CACHE_SHELL = 'vx-shell-' + BUILD_VER;
 const PRECACHE = [
   '/',
   '/index.html',
-  '/proofread.html',
   '/context.html',
   '/batch.html',
+  '/clean.html',
+  '/assets/vx-clean-core.js',
+  '/assets/vx-clean.js',
   '/styles.css',
   '/vb-extra.css',
   '/assets/vx-theme.css',
   '/assets/vx-shell.js',
-  '/assets/vx-proofread.css',
-  '/assets/vx-proof-parser.js',
-  '/assets/vx-proof-engine.js',
-  '/assets/vx-proof-ui.js',
   '/icon.png',
   '/manifest.webmanifest'
 ];

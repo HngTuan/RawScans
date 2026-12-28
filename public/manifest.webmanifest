@@ -1,7 +1,7 @@
 {
   "name": "VisionBox",
   "short_name": "VisionBox",
-  "description": "Dịch Manga / Manhwa / Manhua bằng AI, Hiệu đính bản dịch hàng loạt 3 cột và dựng ngữ cảnh 8 phần trong Context.",
+  "description": "Dịch Manga / Manhwa / Manhua bằng AI, dịch hàng loạt nhiều chương, xóa chữ vẽ lại nền và dựng ngữ cảnh 8 phần trong Context.",
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",

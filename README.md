@@ -1,13 +1,10 @@
-# VisionBox (`rawscans.pages.dev`) — Dịch Manga, Hiệu đính AI & Context 8 phần
+# VisionBox (`rawscans.pages.dev`) — Dịch Manga, Context 8 phần & Dịch hàng loạt
 
 Ứng dụng web chạy hoàn toàn trên **Cloudflare Pages + Pages Functions** (tên miền mặc định `https://rawscans.pages.dev`), gồm 4 phân hệ thống nhất:
 - **Dịch manga đa tab (`index.html`)**: giữ nguyên bảng màu đặc trưng VisionBox (`#14161c` than đen · `#1c1f28` panel · `#e2483d` đỏ son) kèm hiệu ứng chuyển đổi giao diện Sáng/Tối lan tròn mượt mà, hỗ trợ **nhiều tab tương ứng từng chương**, khung ảnh cố định không sinh thanh trượt dọc, xử lý Gemini API đa luồng không nghẽn UI, xuất `.txt` / `.docx` / song ngữ (`*raw` trên cùng 1 hàng).
-- **Hiệu đính (`proofread.html`)**: chuẩn hóa bản dịch, đại từ xưng hô 2 chiều và tên riêng/thuật ngữ theo mô hình mô-đun tách rời từng bước (`vx-proof-parser.js` · `vx-proof-engine.js` · `vx-proof-ui.js`):
-  - **Nạp trước Ngữ cảnh / Series Bible**: đồng bộ trực tiếp từ Kho Context 8 phần của VisionBox, nạp file `.txt`/`.md`/`.docx`/`.json`, tra cứu nhân vật chính chủ AniList/Jikan hoặc chạy pha AI phân tích Series Bible độc lập.
-  - **Chạy hàng loạt đa chương linh hoạt**: tùy chỉnh **Số chap thực hiện** mỗi đợt (`1, 2, 3, 5…` hoặc `Tất cả`) và khoảng chương (`Từ chap` → `Đến chap`), hỗ trợ cả **Gemini Multi-Key Pool** lẫn **OpenAI-Compatible API**.
-  - **Tab chương & Xem trước 3 cột chuẩn `Dịch manga`**: output tự động tạo các **Tab chương (`.ctabs`)**; mỗi trang hiển thị đối chiếu 3 cột (**Trái**: Ảnh Raw trong khung cố định kéo giãn `160–680px` · **Giữa**: Bản dịch nạp vào · **Phải**: Bản AI hiệu đính có gắn nhãn lý do sửa, nút hoàn tác 1 chạm và `Edit mode` sửa tay trước khi xuất `.txt` / `.docx` / `.zip`).
 - **Context (`context.html`)**: quét ảnh song song đa luồng + đối chiếu nhân vật chính chủ AniList/Jikan để dựng hồ sơ ngữ cảnh 8 phần chuẩn xưng hô tiếng Việt.
 - **Dịch hàng loạt (`batch.html`)**: nạp thư mục nhiều chương / `.cbz` / `.zip` để OCR và dịch song song theo số API key có sẵn, tích hợp cơ chế timeout chống treo.
+- **Xóa chữ (`clean.html`)**: tô lên chữ, Gemini vẽ lại riêng khung đó rồi ghép về đúng vị trí; phần còn lại và kích thước trang giữ nguyên.
 
 ---
 
@@ -36,6 +33,7 @@ npm run deploy
 ```
 
 ### Chạy thử trên máy cá nhân (Local Dev)
+Cần Node.js 22 trở lên. Trên Windows, nếu server báo `access violation in the runtime` thì cập nhật [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 ```bash
 npm install
 npm run dev
@@ -51,21 +49,16 @@ npm run dev
 2. Tạo/đổi tên các **Tab chương** ngay phía trên vùng thả ảnh (`+ Thêm tab`, `✎` đổi tên, `×` đóng tab).
 3. Kéo thả ảnh, `.cbz`, `.zip` vào khung → chọn **`OCR + Translate all`**. Kéo thanh chia cột ảnh (`160–680px`) thoải mái mà không sinh thanh cuộn dọc.
 
-### B. `Hiệu đính` (`proofread.html`)
-1. **Bước 1 — Nạp dữ liệu & Ghép chương Raw**:
-   - Nạp nhiều file bản dịch (`.txt`, `.docx`) hoặc 1 file gộp nhiều chương (`_TAT-CA.txt`) — hệ thống tự tách thành từng chương riêng.
-   - Nạp thư mục ảnh Raw hoặc `.zip` / `.cbz` để hệ thống tự động ghép cặp chương ↔ thư mục Raw theo số chương (khớp thông minh 4 tầng kể cả khi lệch đuôi `.jpg`/`.png`/`.webp`).
-2. **Bước 2 — Nạp trước Ngữ cảnh & Series Bible (chạy độc lập)**:
-   - Chọn trực tiếp hồ sơ từ **Kho Context** (`⚡ Ngữ cảnh hiện hành` hoặc các hồ sơ 8 phần đã lưu), hoặc nạp file `.txt`/`.docx`/`.json` từ máy.
-   - Tùy chọn bấm **`🔎 Tra cứu chính chủ`** hoặc **`🔍 Pha A: AI Phân tích chương đã nạp & Tạo/Bổ sung Series Bible`** để AI quét thoại tạo bảng xưng hô 2 chiều, sau đó chỉnh sửa tay trước khi hiệu đính.
-3. **Bước 3 — Chạy Hiệu đính & Xem trước 3 cột**:
-   - Chọn nguồn AI (**Gemini Multi-Key Pool** hoặc **OpenAI-Compatible API**).
-   - Điền **`Số chap thực hiện`** (VD: `1`, `2`, `3`, `5` hoặc `0 = Tất cả`) và bấm **`🚀 Pha B2: Chạy hàng loạt`** (hoặc **`✨ Pha B1: Hiệu đính Tab đang mở`**).
-   - Chuyển đổi giữa các **Tab chương** ở vùng kết quả, kiểm tra khung **3 cột** (Ảnh Raw · Bản dịch nạp vào · Bản AI hiệu đính), bấm `↩ Giữ bản gốc` hoặc bật `Edit mode` / nhấp đúp để sửa trực tiếp từng dòng, rồi xuất **`.txt`**, **`.docx`** hoặc **`📦 Tải tất cả (.ZIP)`**.
+### B. `Context` (`context.html`) & `Dịch hàng loạt` (`batch.html`)
+- **Context**: dựng hồ sơ ngữ cảnh 8 phần chuyên sâu từ ảnh chương truyện + dữ liệu nhân vật chính chủ; mọi hồ sơ tạo hoặc nạp tại đây đều dùng chung tức thì cho cả `Dịch manga` và `Dịch hàng loạt`.
+- **Dịch hàng loạt**: OCR + dịch song song nhiều thư mục chương / `.zip` / `.cbz`, xuất từng chương hoặc gộp `_TAT-CA.txt`.
 
-### C. `Context` (`context.html`) & `Dịch hàng loạt` (`batch.html`)
-- **Context**: dựng hồ sơ ngữ cảnh 8 phần chuyên sâu từ ảnh chương truyện + dữ liệu nhân vật chính chủ; mọi hồ sơ tạo hoặc nạp tại đây đều dùng chung tức thì cho cả `Dịch manga`, `Hiệu đính` và `Dịch hàng loạt`.
-- **Dịch hàng loạt**: OCR + dịch song song nhiều thư mục chương / `.zip` / `.cbz`, xuất từng chương hoặc gộp `_TAT-CA.txt` tương thích 100% để đưa thẳng sang tab **Hiệu đính**.
+### C. `Xóa chữ` (`clean.html`)
+Model tạo ảnh của Gemini **không có bậc miễn phí**: cần API key đã bật thanh toán. Giá tham khảo tháng 12/2026 là khoảng 0,034 USD mỗi khung 1K, chưa gồm token suy luận.
+1. Nạp ảnh hoặc `.zip` / `.cbz`, bấm **`Tự tìm chữ`** hoặc tô bằng cọ. Tô trùm hết viền chữ.
+2. Bấm **`Xóa chữ trang này`**. Chữ trên nền phẳng được tô tại máy; chữ đè lên tranh được cắt khung (ưu tiên 1024×1024) gửi Gemini vẽ lại, căn lệch, khớp tông rồi chỉ ghép phần bị chữ che.
+3. Giữ **`Giữ để xem gốc`** để so sánh. Khung chưa đẹp thì **`↻ Chạy lại`** (giữ 5 kết quả gần nhất để chọn) hoặc **`Trả về gốc`**.
+4. Tải `.png` từng trang hoặc `.zip` tất cả. Kết quả chỉ nằm trong tab đang mở, tải lại trang là mất.
 
 ---
 
@@ -74,4 +67,4 @@ npm run dev
 | Endpoint | Mô tả |
 |---|---|
 | `GET /api/search?q=&limit=` | Tìm kiếm nhanh bộ truyện từ AniList (kèm fallback Jikan). |
-| `GET /api/series?id=` | Lấy thông tin tác phẩm và danh sách tên chuẩn / giới tính nhân vật chính chủ phục vụ Context & Hiệu đính. |
+| `GET /api/series?id=` | Lấy thông tin tác phẩm và danh sách tên chuẩn / giới tính nhân vật chính chủ phục vụ Context. |

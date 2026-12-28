@@ -8,5 +8,12 @@
 /*.html
   Cache-Control: public, max-age=0, must-revalidate
 
+/clean
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+
+/assets/vx-lama-worker.js
+  Cross-Origin-Embedder-Policy: credentialless
+
 /assets/*
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400

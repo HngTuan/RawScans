@@ -29,7 +29,7 @@
 .vxc-region{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--bd)}
 .vxc-region:last-child{border-bottom:0}
 .vxc-region.active{background:rgba(226,72,61,.12)}
-#x-webhelp{margin-bottom:12px}#x-webhelp a{color:var(--acc)}
+#x-webhelp,#x-lamahelp{margin-bottom:12px}[hidden]{display:none!important}#x-webhelp a{color:var(--acc)}
 .vxc-info{flex:1 1 240px;min-width:0;display:flex;flex-direction:column}
 .vxc-region.err .vbs-hint{color:var(--bad)}.vxc-region.warn .vbs-hint{color:var(--warn)}
 .vxc-act{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -38,7 +38,7 @@
 <body>
 <script>try{if(document.documentElement.classList.contains('vx-light'))document.body.classList.add('light-theme')}catch(e){}</script>
 <header class="vbs-top">
-  <div><h1>VisionBox · Xóa chữ</h1><p class="vbs-hint">Tô lên chữ → Gemini vẽ lại riêng khung đó → ghép đúng vị trí, phần còn lại của trang giữ nguyên</p></div>
+  <div><h1>VisionBox · Xóa chữ</h1><p class="vbs-hint">Tô lên chữ → Gemini hoặc LaMa vẽ lại riêng khung đó → ghép đúng vị trí, phần còn lại của trang giữ nguyên</p></div>
 </header>
 <nav class="vbs-nav"></nav>
 
@@ -56,16 +56,21 @@
   <section class="vbs-card">
     <h2>2. Cách vẽ lại</h2>
     <div class="vbs-grid2">
-      <div class="vbs-field"><label for="x-mode">Cách dùng Gemini</label><select id="x-mode"><option value="web">Miễn phí: copy / dán qua web Gemini</option><option value="api">Tự động: API key đã bật thanh toán</option></select></div>
-      <div class="vbs-field"><label for="x-model">Model tạo ảnh (chỉ cho chế độ API)</label><select id="x-model"></select></div>
-      <div class="vbs-field"><label for="x-think">Mức suy luận (chỉ cho chế độ API)</label><select id="x-think"><option value="high">Kỹ (chậm hơn)</option><option value="minimal">Nhanh</option></select></div>
-      <div class="vbs-field"><label for="x-prompt">Kiểu prompt</label><select id="x-prompt"><option value="full">Chi tiết: quan sát → suy luận → vẽ</option><option value="short">Ngắn (thử khi AI vẽ thừa)</option></select></div>
+      <div class="vbs-field"><label for="x-mode">Cách xóa chữ</label><select id="x-mode"><option value="web">Gemini miễn phí: copy / dán qua web</option><option value="lama">LaMa miễn phí: tự động, chạy trên máy này</option><option value="api">Gemini API: tự động, key đã bật thanh toán</option></select></div>
+      <div class="vbs-field" id="x-gpufield" hidden><label for="x-gpu">LaMa chạy bằng</label><select id="x-gpu"><option value="cpu">CPU (máy nào cũng chạy)</option><option value="gpu">Card đồ họa WebGPU (thử nghiệm)</option></select></div>
+      <div class="vbs-field" id="x-promptfield"><label for="x-prompt">Kiểu prompt</label><select id="x-prompt"><option value="full">Chi tiết: quan sát → suy luận → vẽ</option><option value="short">Ngắn (thử khi AI vẽ thừa)</option></select></div>
     </div>
+    <div class="vbs-grid2" id="x-api" hidden>
+      <div class="vbs-field"><label for="x-model">Model tạo ảnh</label><select id="x-model"></select></div>
+      <div class="vbs-field"><label for="x-think">Mức suy luận phần bị che</label><select id="x-think"><option value="high">Kỹ (chậm hơn)</option><option value="minimal">Nhanh</option></select></div>
+    </div>
+    <p class="vbs-hint" id="x-lamahelp" hidden>LaMa tự lấp chỗ có chữ theo nét và tone xung quanh, ảnh không rời khỏi máy bạn. Hợp với nền, tone, vân đều; <b>không đoán được</b> mặt, tay hay vật bị che hẳn (chỗ đó nên dùng Gemini). Lần đầu tải model khoảng 206 MB rồi lưu lại, khi chạy cần khoảng 1 GB RAM trống. Tô sát chữ thì đẹp và nhanh hơn.</p>
     <p class="vbs-hint" id="x-webhelp">Mỗi khung: <b>1</b> copy ảnh rồi Ctrl+V vào <a href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini ↗</a> (dán thêm ảnh cả trang nếu có nút đó) → <b>2</b> copy prompt, dán và gửi → copy ảnh Gemini trả về → <b>3</b> dán kết quả. App tự căn và ghép đúng chỗ. Mỗi khung nên mở một cuộc trò chuyện mới.</p>
-    <div class="vbs-field"><label for="x-note">Ghi chú thêm cho AI (không bắt buộc)</label><input type="text" id="x-note" maxlength="500" placeholder="VD: chữ đang che tóc nhân vật, nền phía sau là tone chấm chuyển sắc"></div>
+    <div class="vbs-field" id="x-notefield"><label for="x-note">Ghi chú thêm cho AI (không bắt buộc)</label><input type="text" id="x-note" maxlength="500" placeholder="VD: chữ đang che tóc nhân vật, nền phía sau là tone chấm chuyển sắc"></div>
     <div class="vbs-row">
-      <label class="vbs-inline"><input type="checkbox" id="x-page" checked> Gửi kèm cả trang để AI hiểu bối cảnh</label>
+      <label class="vbs-inline" id="x-pagefield"><input type="checkbox" id="x-page" checked> Gửi kèm cả trang để AI hiểu bối cảnh</label>
       <label class="vbs-inline"><input type="checkbox" id="x-flat" checked> Nền phẳng thì tô tại máy (miễn phí)</label>
+      <label class="vbs-inline" id="x-hugfield" hidden title="Tắt nếu còn sót viền chữ"><input type="checkbox" id="x-hug" checked> Tự bó sát nét chữ</label>
       <label class="vbs-inline"><input type="checkbox" id="x-tight" checked> Chỉ thay đúng chỗ có chữ</label>
       <label class="vbs-inline"><input type="checkbox" id="x-clamp" checked> Ép về đúng mức xám gốc (raw số sạch)</label>
     </div>
@@ -117,6 +122,7 @@
 <script src="vb-models.js"></script>
 <script src="vb-shared.js"></script>
 <script src="assets/vx-clean-core.js"></script>
+<script src="assets/vx-lama.js"></script>
 <script src="assets/vx-clean.js"></script>
 <script src="assets/vx-shell.js"></script>
 </body>

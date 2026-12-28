@@ -15,6 +15,8 @@ const PRECACHE = [
   '/clean.html',
   '/assets/vx-clean-core.js',
   '/assets/vx-clean.js',
+  '/assets/vx-lama.js',
+  '/assets/vx-lama-worker.js',
   '/styles.css',
   '/vb-extra.css',
   '/assets/vx-theme.css',

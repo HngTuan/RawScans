@@ -1,13 +1,13 @@
 /* =============================================================================
  * vx-clean.js — giao diện trang Xóa chữ (clean.html)
- * Cần: jszip.min.js, vb-models.js, vb-shared.js, vx-clean-core.js nạp trước.
+ * Cần: jszip.min.js, vb-models.js, vb-shared.js, vx-clean-core.js, vx-lama.js nạp trước.
  * Mỗi trang giữ ảnh gốc nguyên vẹn + danh sách vùng đã sửa; ảnh kết quả = gốc + các mảnh ghép.
  * ========================================================================== */
 (function () {
   'use strict';
-  const VB = window.VBS, C = window.VX.clean, $ = VB.$;
+  const VB = window.VBS, C = window.VX.clean, L = window.VX.lama, $ = VB.$;
   const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|avif)$/i;
-  const CFG = 'vx_clean_cfg_v1', CFG_IDS = ['x-mode', 'x-model', 'x-think', 'x-prompt', 'x-page', 'x-flat', 'x-tight', 'x-clamp'];
+  const CFG = 'vx_clean_cfg_v1', CFG_IDS = ['x-mode', 'x-gpu', 'x-model', 'x-think', 'x-prompt', 'x-page', 'x-flat', 'x-tight', 'x-clamp', 'x-hug'];
   const MAX_TRIES = 5, CONC = 2; // ảnh AI giữ dạng file nén để không tốn RAM khi làm cả chương;
   const S = { pages: [], cur: null, tool: 'brush', size: 36, zoom: 1, abort: null, uid: 0, peek: false };
 
@@ -171,7 +171,7 @@
   }
 
   /* ============================== XÓA CHỮ ============================== */
-  const isWeb = () => $('x-mode').value === 'web';
+  const isWeb = () => $('x-mode').value === 'web', isLama = () => $('x-mode').value === 'lama', isGpu = () => $('x-gpu').value === 'gpu';
   const opts = () => ({ model: $('x-model').value, think: $('x-think').value, style: $('x-prompt').value, page: $('x-page').checked, flat: $('x-flat').checked, tight: $('x-tight').checked, clampTone: $('x-clamp').checked, note: $('x-note').value.trim().slice(0, 500) });
 
   /** Chia nét cọ của trang thành: cụm nền phẳng (tô tại máy) và nhóm cần Gemini. */
@@ -180,7 +180,7 @@
     if (!comps.length) return { flat: [], ai: [] };
     const img = ctx2(canvas).getImageData(0, 0, page.w, page.h), flat = [], rest = [];
     comps.forEach(c => { const col = opts().flat && C.flatColor(img, c); if (col) flat.push({ c, col }); else rest.push(c); });
-    return { flat, ai: C.group(rest).map(g => ({ g, crop: C.cropFor(g, page.w, page.h) })) };
+    return { flat, ai: isLama() ? L.plan(rest, page.w, page.h) : C.group(rest).map(g => ({ g, crop: C.cropFor(g, page.w, page.h) })) };
   }
 
   function cut(canvas, crop) {
@@ -278,6 +278,15 @@
   async function runRegion(page, r, pageRef, signal) {
     const o = opts();
     r.status = 'run'; r.msg = 'Đang vẽ lại…'; if (page === S.cur) renderRegions();
+    if (r.kind === 'lama') {
+      try {
+        const bm = await createImageBitmap(r.src), c = mkCanvas(r.crop.w, r.crop.h);
+        ctx2(c).drawImage(bm, 0, 0); bm.close();
+        await accept(r, await L.run({ canvas: c, mask: r.mask, crop: r.crop, gpu: isGpu(), signal, onProgress: (t, p) => { setStatus((r.head || '') + t); if (p !== undefined) setProg(p); } }));
+      } catch (e) { r.status = 'err'; r.msg = e.message; }
+      if (page === S.cur) { redraw(); renderRegions(); }
+      return;
+    }
     try {
       const images = [{ label: 'IMAGE 1 (edit this):', mime: 'image/png', data: await base64(r.src) }];
       const usePage = o.page && pageRef;
@@ -314,30 +323,32 @@
     if (!pages.length) return;
     return guard(async signal => {
       let ok = 0, bad = 0, flat = 0, wait = 0;
-      const web = isWeb();
+      const web = isWeb(), lama = isLama();
       for (let k = 0; k < pages.length && !signal.aborted; k++) {
         const page = pages[k], head = pages.length > 1 ? `Trang ${k + 1}/${pages.length} · ` : '';
         setStatus(head + 'Đang phân tích vùng…');
         const canvas = page === S.cur ? cloneCanvas(S.base) : await decode(page);
         paintRegions(page, canvas);
         const { flat: fl, ai } = plan(page, canvas);
-        if (ai.length && !web && needKey()) throw new Error('Chưa có API key.');
+        if (ai.length && !web && !lama && needKey()) throw new Error('Chưa có API key.');
         const gray = C.isGray(ctx2(canvas).getImageData(0, 0, page.w, page.h));
         const jobs = await Promise.all(ai.map(async ({ g, crop }) => ({
-          id: ++S.uid, kind: 'ai', crop, gray, mask: C.maskInCrop(g, crop), boxes: g.parts.map(({ x, y, w, h }) => ({ x, y, w, h })),
+          id: ++S.uid, kind: lama ? 'lama' : 'ai', crop, gray, mask: C.maskInCrop(g, crop), boxes: g.parts.map(({ x, y, w, h }) => ({ x, y, w, h })),
           box: { x: g.x - crop.x - 2, y: g.y - crop.y - 2, w: g.w + 4, h: g.h + 4 },
-          src: await toBlob(cut(canvas, crop)), ref: pageRefFor(page, canvas, crop), tries: [], idx: -1, status: web ? 'manual' : 'wait', msg: web ? 'Chờ dán qua Gemini' : 'Đang chờ'
+          src: await toBlob(cut(canvas, crop)), ref: lama ? null : pageRefFor(page, canvas, crop), tries: [], idx: -1, status: web ? 'manual' : 'wait', msg: web ? 'Chờ dán qua Gemini' : 'Đang chờ'
         })));
         page.regions.push(...fl.map(flatRegion), ...jobs); flat += fl.length;
         page.strokes = [];
+        if (lama && $('x-hug').checked) jobs.forEach(r => { r.mask = L.tighten(ctx2(cut(canvas, r.crop)).getImageData(0, 0, r.crop.w, r.crop.h), r.mask); });
         if (page === S.cur) { drawMask(page, $('x-mask')); redraw(); renderRegions(); }
         if (web) { wait += jobs.length; renderPages(); continue; }
         const queue = jobs.slice(); let done = 0;
-        const tick = () => { setStatus(`${head}Gemini đang vẽ lại ${done}/${jobs.length} khung…`); setProg((k + (jobs.length ? done / jobs.length : 1)) / pages.length * 100); };
+        const tick = () => { if (!lama) setStatus(`${head}Gemini đang vẽ lại ${done}/${jobs.length} khung…`); setProg((k + (jobs.length ? done / jobs.length : 1)) / pages.length * 100); };
         tick();
-        await Promise.all(Array.from({ length: CONC }, async () => {
+        await Promise.all(Array.from({ length: lama ? 1 : CONC }, async () => {
           for (let r; (r = queue.shift());) {
             if (signal.aborted) { r.status = 'err'; r.msg = 'Đã dừng, bấm Chạy lại'; continue; }
+            r.head = `${head}Khung ${done + 1}/${jobs.length} · `;
             await runRegion(page, r, r.ref, signal);
             if (r.status === 'err') bad++; else ok++;
             done++; tick();
@@ -352,7 +363,7 @@
   }
 
   const rerun = r => guard(async signal => {
-    if (needKey()) return;
+    if (r.kind !== 'lama' && needKey()) return;
     setStatus('Đang chạy lại 1 khung…');
     await runRegion(S.cur, r, r.ref, signal);
     S.final = r.status === 'err' ? 'Lỗi: ' + r.msg : 'Đã chạy lại xong.';
@@ -399,9 +410,10 @@
     if (!page || !page.regions.length) { box.replaceChildren(el('p', 'vbs-hint', 'Chưa có vùng nào được xóa trên trang này.')); return; }
     box.replaceChildren(...page.regions.slice().reverse().map(r => {
       const row = el('div', 'vxc-region' + (r === active ? ' active' : '') + (r.status === 'err' ? ' err' : r.status === 'warn' ? ' warn' : ''));
-      const info = el('div', 'vxc-info'); info.append(el('b', '', r.kind === 'flat' ? 'Nền phẳng' : `Khung ${r.crop.w}×${r.crop.h}`), el('span', 'vbs-hint', r.msg));
+      const info = el('div', 'vxc-info'); info.append(el('b', '', r.kind === 'flat' ? 'Nền phẳng' : `${r.kind === 'lama' ? 'LaMa · khung' : 'Khung'} ${r.crop.w}×${r.crop.h}`), el('span', 'vbs-hint', r.msg));
       const act = el('div', 'vxc-act');
       const busy = !!S.abort, add = (t, fn, off) => { const b = button(t, fn); b.disabled = busy || !!off; act.append(b); };
+      if (r.kind === 'lama' && !r.patch) add('↻ Thử lại', () => rerun(r));
       if (r.kind === 'ai') {
         if (r.tries.length > 1) {
           const go = d => async () => { r.idx += d; await recompose(r); redraw(); renderRegions(); };
@@ -433,8 +445,9 @@
     $('x-saveall').disabled = $('x-clear').disabled = busy || !S.pages.length;
     $('x-undo').disabled = $('x-wipe').disabled = busy || !has || !page.strokes.length;
     $('x-stop').disabled = !busy;
-    const web = isWeb();
-    $('x-model').disabled = $('x-think').disabled = web; $('x-webhelp').hidden = !web;
+    const web = isWeb(), lama = isLama();
+    $('x-api').hidden = web || lama; $('x-webhelp').hidden = !web; $('x-lamahelp').hidden = $('x-gpufield').hidden = $('x-hugfield').hidden = !lama;
+    $('x-notefield').hidden = $('x-pagefield').hidden = $('x-promptfield').hidden = lama;
     document.querySelectorAll('.vxc-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === S.tool)));
     redraw(); renderRegions(); renderPages();
     if (busy) return;
@@ -444,7 +457,9 @@
       if (S.abort || page !== S.cur) return;
       const { flat, ai } = plan(page, $('x-view')), M = C.MODELS.find(m => m.id === $('x-model').value);
       const usd = ai.reduce((s, a) => s + (M.price[a.crop.size] || M.price['1K']), 0);
-      $('x-cost').textContent = isWeb() ? `Trang này: ${ai.length} khung cần dán qua Gemini` + (flat.length ? ` · ${flat.length} chỗ tô tại máy` : '')
+      const sec = isLama() ? L.estimate(ai.map(a => a.crop), isGpu()) : 0;
+      $('x-cost').textContent = isLama() ? `Trang này: ${ai.length} khung chạy LaMa` + (ai.length && sec ? ` ≈ ${sec < 90 ? Math.ceil(sec) + ' giây' : Math.ceil(sec / 60) + ' phút'} trên máy này` : '') + (flat.length ? ` · ${flat.length} chỗ tô ngay` : '')
+        : isWeb() ? `Trang này: ${ai.length} khung cần dán qua Gemini` + (flat.length ? ` · ${flat.length} chỗ tô tại máy` : '')
         : `Trang này: ${ai.length} lượt gọi Gemini` + (ai.length ? ` ≈ $${usd.toFixed(2)} + phí suy luận` : '') + (flat.length ? ` · ${flat.length} chỗ tô miễn phí tại máy` : '');
     }, 350);
   }
@@ -459,7 +474,7 @@
     CFG_IDS.forEach(id => $(id).addEventListener('change', async () => {
       const c = {}; CFG_IDS.forEach(k => { const e = $(k); c[k] = e.type === 'checkbox' ? e.checked : e.value; });
       try { localStorage.setItem(CFG, JSON.stringify(c)); } catch (_) {}
-      if ((id === 'x-tight' || id === 'x-clamp') && !S.abort) for (const p of S.pages) for (const r of p.regions) if (r.kind === 'ai' && r.tries.length) await recompose(r);
+      if ((id === 'x-tight' || id === 'x-clamp') && !S.abort) for (const p of S.pages) for (const r of p.regions) if (r.tries && r.tries.length) await recompose(r);
       refresh();
     }));
 

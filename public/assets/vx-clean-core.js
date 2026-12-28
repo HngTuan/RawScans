@@ -338,5 +338,5 @@ KEEP EVERYTHING ELSE IDENTICAL:
     throw last;
   }
 
-  (window.VX = window.VX || {}).clean = { MODELS, dilate, components, group, cropFor, maskInCrop, flatColor, isGray, toneLevels, align, compose, boxOf, buildPrompt, request };
+  (window.VX = window.VX || {}).clean = { MODELS, dilate, erode, components, group, cropFor, maskInCrop, flatColor, isGray, toneLevels, align, compose, boxOf, buildPrompt, request };
 })();

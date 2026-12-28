@@ -54,10 +54,15 @@ npm run dev
 - **Dịch hàng loạt**: OCR + dịch song song nhiều thư mục chương / `.zip` / `.cbz`, xuất từng chương hoặc gộp `_TAT-CA.txt`.
 
 ### C. `Xóa chữ` (`clean.html`)
-Model tạo ảnh của Gemini **không có bậc miễn phí**: cần API key đã bật thanh toán. Giá tham khảo tháng 12/2026 là khoảng 0,034 USD mỗi khung 1K, chưa gồm token suy luận.
+Có hai cách dùng Gemini:
+- **Miễn phí (mặc định)**: app cắt khung và soạn prompt, bạn copy / dán qua [web Gemini](https://gemini.google.com/app) rồi dán ảnh kết quả về. Không cần API key, giới hạn theo hạn mức tạo ảnh của tài khoản Google.
+- **Tự động qua API**: cần key đã bật thanh toán vì model tạo ảnh không có bậc miễn phí. Giá tham khảo tháng 12/2026 khoảng 0,034 USD mỗi khung 1K, chưa gồm token suy luận.
+
+`Tự tìm chữ` dùng model đọc ảnh thường nên key miễn phí vẫn chạy được; tô bằng cọ thì không cần key.
+
 1. Nạp ảnh hoặc `.zip` / `.cbz`, bấm **`Tự tìm chữ`** hoặc tô bằng cọ. Tô trùm hết viền chữ.
-2. Bấm **`Xóa chữ trang này`**. Chữ trên nền phẳng được tô tại máy; chữ đè lên tranh được cắt khung (ưu tiên 1024×1024) gửi Gemini vẽ lại, căn lệch, khớp tông rồi chỉ ghép phần bị chữ che.
-3. Giữ **`Giữ để xem gốc`** để so sánh. Khung chưa đẹp thì **`↻ Chạy lại`** (giữ 5 kết quả gần nhất để chọn) hoặc **`Trả về gốc`**.
+2. Bấm **`Xóa chữ trang này`**. Chữ trên nền phẳng được tô tại máy; chữ đè lên tranh được cắt khung (ưu tiên 1024×1024) để Gemini vẽ lại. Ở chế độ miễn phí, làm theo các nút 1 → 2 → 3 của từng khung. App căn lệch, khớp tông rồi chỉ ghép phần bị chữ che.
+3. Giữ **`Giữ để xem gốc`** để so sánh. Khung chưa đẹp thì tạo lại rồi dán đè, hoặc **`↻ Chạy lại`** ở chế độ API (giữ 5 kết quả gần nhất để chọn) hoặc **`Trả về gốc`**.
 4. Tải `.png` từng trang hoặc `.zip` tất cả. Kết quả chỉ nằm trong tab đang mở, tải lại trang là mất.
 
 ---

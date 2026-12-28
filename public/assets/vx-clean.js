@@ -7,7 +7,7 @@
   'use strict';
   const VB = window.VBS, C = window.VX.clean, $ = VB.$;
   const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|avif)$/i;
-  const CFG = 'vx_clean_cfg_v1', CFG_IDS = ['x-model', 'x-think', 'x-prompt', 'x-page', 'x-flat', 'x-tight', 'x-clamp'];
+  const CFG = 'vx_clean_cfg_v1', CFG_IDS = ['x-mode', 'x-model', 'x-think', 'x-prompt', 'x-page', 'x-flat', 'x-tight', 'x-clamp'];
   const MAX_TRIES = 5, CONC = 2; // ảnh AI giữ dạng file nén để không tốn RAM khi làm cả chương;
   const S = { pages: [], cur: null, tool: 'brush', size: 36, zoom: 1, abort: null, uid: 0, peek: false };
 
@@ -171,6 +171,7 @@
   }
 
   /* ============================== XÓA CHỮ ============================== */
+  const isWeb = () => $('x-mode').value === 'web';
   const opts = () => ({ model: $('x-model').value, think: $('x-think').value, style: $('x-prompt').value, page: $('x-page').checked, flat: $('x-flat').checked, tight: $('x-tight').checked, clampTone: $('x-clamp').checked, note: $('x-note').value.trim().slice(0, 500) });
 
   /** Chia nét cọ của trang thành: cụm nền phẳng (tô tại máy) và nhóm cần Gemini. */
@@ -217,6 +218,63 @@
     r.msg = res.warn || 'Đã vẽ lại' + (res.shift[0] || res.shift[1] ? ` · đã căn lệch ${res.shift.join(', ')} px` : '') + (res.tones ? ` · ép về ${res.tones} mức xám gốc` : '');
   }
 
+  const promptFor = (r, usePage) => {
+    const o = opts();
+    return C.buildPrompt({
+      style: o.style, note: o.note, gray: r.gray, hasPage: usePage, boxes: r.boxes.map(b => C.boxOf(b, r.crop)),
+      where: usePage ? C.boxOf(r.crop, r.ref.view) : null
+    });
+  };
+  /** Nhận một ảnh kết quả (từ API hoặc do người dùng dán) và ghép vào trang. */
+  async function accept(r, blob) {
+    r.tries.push(blob);
+    if (r.tries.length > MAX_TRIES) r.tries.shift();
+    r.idx = r.tries.length - 1; r.off = false;
+    await recompose(r);
+  }
+
+  /* ---------- Chế độ miễn phí: chuyển ảnh qua lại với web Gemini bằng clipboard ---------- */
+  let active = null; // khung vừa copy, để Ctrl+V dán đúng chỗ
+  const copied = (r, what) => { active = r; VB.toast('Đã copy ' + what); renderRegions(); };
+  async function copyPng(r, blob, what) {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied(r, what); }
+    catch (e) { VB.toast('Trình duyệt không cho copy ảnh: ' + e.message, 5000); }
+  }
+  async function copyPage(r) {
+    const bm = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + r.ref.data)).blob()), c = mkCanvas(bm.width, bm.height);
+    ctx2(c).drawImage(bm, 0, 0);
+    await copyPng(r, await toBlob(c), 'ảnh cả trang');
+  }
+  async function copyPrompt(r) {
+    const text = 'Generate an edited image.\n' + promptFor(r, opts().page) + `\nOutput aspect ratio: ${r.crop.ratio}.`;
+    try { await navigator.clipboard.writeText(text); copied(r, 'prompt'); } catch (e) { VB.toast('Không copy được: ' + e.message, 5000); }
+  }
+  async function takeResult(r, blob) {
+    if (S.abort) return;
+    try {
+      const bm = await createImageBitmap(blob), off = Math.abs(bm.width / bm.height / (r.crop.w / r.crop.h) - 1);
+      bm.close();
+      await accept(r, blob);
+      if (off > .03) { r.status = 'warn'; r.msg = 'Ảnh dán vào khác tỉ lệ khung, có thể bị méo. Nên tạo lại'; }
+      active = null; setStatus(r.status === 'warn' ? r.msg : 'Đã ghép kết quả vào trang.');
+    } catch (e) { setStatus('Không đọc được ảnh vừa dán: ' + e.message); }
+    redraw(); renderRegions(); renderPages();
+  }
+  async function pasteResult(r) {
+    try {
+      for (const it of await navigator.clipboard.read()) {
+        const type = it.types.find(t => t.startsWith('image/'));
+        if (type) return takeResult(r, await it.getType(type));
+      }
+      VB.toast('Clipboard chưa có ảnh. Hãy copy ảnh kết quả bên Gemini trước.', 4000);
+    } catch (_) { active = r; renderRegions(); VB.toast('Trình duyệt chặn đọc clipboard. Bấm Ctrl+V hoặc dùng "Chọn file".', 5000); }
+  }
+  function fileResult(r) {
+    const i = el('input'); i.type = 'file'; i.accept = 'image/*';
+    i.onchange = () => { if (i.files[0]) takeResult(r, i.files[0]); };
+    i.click();
+  }
+
   async function runRegion(page, r, pageRef, signal) {
     const o = opts();
     r.status = 'run'; r.msg = 'Đang vẽ lại…'; if (page === S.cur) renderRegions();
@@ -224,15 +282,9 @@
       const images = [{ label: 'IMAGE 1 (edit this):', mime: 'image/png', data: await base64(r.src) }];
       const usePage = o.page && pageRef;
       if (usePage) images.push({ label: 'IMAGE 2 (reference only, never return this):', mime: 'image/jpeg', data: pageRef.data });
-      const prompt = C.buildPrompt({
-        style: o.style, note: o.note, gray: r.gray, hasPage: !!usePage, boxes: r.boxes.map(b => C.boxOf(b, r.crop)),
-        where: usePage ? C.boxOf(r.crop, pageRef.view) : null
-      });
+      const prompt = promptFor(r, !!usePage);
       const got = await C.request({ keys: VB.keys.load(), model: o.model, think: o.think, prompt, images, ratio: r.crop.ratio, size: r.crop.size, signal });
-      r.tries.push(new Blob([Uint8Array.from(atob(got.data), ch => ch.charCodeAt(0))], { type: got.mime }));
-      if (r.tries.length > MAX_TRIES) r.tries.shift();
-      r.idx = r.tries.length - 1; r.off = false;
-      await recompose(r);
+      await accept(r, new Blob([Uint8Array.from(atob(got.data), ch => ch.charCodeAt(0))], { type: got.mime }));
     } catch (e) {
       if (r.patch) { r.msg = 'Chạy lại lỗi, giữ kết quả cũ: ' + e.message; r.status = 'warn'; }
       else { r.status = 'err'; r.msg = e.message; }
@@ -261,23 +313,25 @@
     pages = pages.filter(p => p.strokes.length);
     if (!pages.length) return;
     return guard(async signal => {
-      let ok = 0, bad = 0, flat = 0;
+      let ok = 0, bad = 0, flat = 0, wait = 0;
+      const web = isWeb();
       for (let k = 0; k < pages.length && !signal.aborted; k++) {
         const page = pages[k], head = pages.length > 1 ? `Trang ${k + 1}/${pages.length} · ` : '';
         setStatus(head + 'Đang phân tích vùng…');
         const canvas = page === S.cur ? cloneCanvas(S.base) : await decode(page);
         paintRegions(page, canvas);
         const { flat: fl, ai } = plan(page, canvas);
-        if (ai.length && needKey()) throw new Error('Chưa có API key.');
+        if (ai.length && !web && needKey()) throw new Error('Chưa có API key.');
         const gray = C.isGray(ctx2(canvas).getImageData(0, 0, page.w, page.h));
         const jobs = await Promise.all(ai.map(async ({ g, crop }) => ({
           id: ++S.uid, kind: 'ai', crop, gray, mask: C.maskInCrop(g, crop), boxes: g.parts.map(({ x, y, w, h }) => ({ x, y, w, h })),
           box: { x: g.x - crop.x - 2, y: g.y - crop.y - 2, w: g.w + 4, h: g.h + 4 },
-          src: await toBlob(cut(canvas, crop)), ref: pageRefFor(page, canvas, crop), tries: [], idx: -1, status: 'wait', msg: 'Đang chờ'
+          src: await toBlob(cut(canvas, crop)), ref: pageRefFor(page, canvas, crop), tries: [], idx: -1, status: web ? 'manual' : 'wait', msg: web ? 'Chờ dán qua Gemini' : 'Đang chờ'
         })));
         page.regions.push(...fl.map(flatRegion), ...jobs); flat += fl.length;
         page.strokes = [];
         if (page === S.cur) { drawMask(page, $('x-mask')); redraw(); renderRegions(); }
+        if (web) { wait += jobs.length; renderPages(); continue; }
         const queue = jobs.slice(); let done = 0;
         const tick = () => { setStatus(`${head}Gemini đang vẽ lại ${done}/${jobs.length} khung…`); setProg((k + (jobs.length ? done / jobs.length : 1)) / pages.length * 100); };
         tick();
@@ -292,7 +346,8 @@
         renderPages();
       }
       setProg(100);
-      S.final = (signal.aborted ? 'Đã dừng. ' : '') + `Xong: ${ok} khung vẽ lại` + (flat ? `, ${flat} chỗ tô nền phẳng` : '') + (bad ? `, ${bad} khung lỗi (ảnh gốc ở đó giữ nguyên)` : '') + '.';
+      S.final = web ? (flat ? `Đã tô ${flat} chỗ nền phẳng. ` : '') + (wait ? `Có ${wait} khung chờ dán qua Gemini: làm theo các nút 1 → 2 → 3 ở danh sách bên dưới ảnh.` : 'Trang không cần Gemini.')
+        : (signal.aborted ? 'Đã dừng. ' : '') + `Xong: ${ok} khung vẽ lại` + (flat ? `, ${flat} chỗ tô nền phẳng` : '') + (bad ? `, ${bad} khung lỗi (ảnh gốc ở đó giữ nguyên)` : '') + '.';
     });
   }
 
@@ -331,9 +386,9 @@
     $('x-pages').replaceChildren(...S.pages.map(p => {
       const b = el('button', 'vbs-chapter vxc-pageitem'); b.type = 'button';
       b.setAttribute('aria-pressed', String(p === S.cur));
-      const bad = p.regions.filter(r => r.status === 'err' || r.status === 'warn').length;
+      const bad = p.regions.filter(r => r.status === 'err' || r.status === 'warn').length, todo = p.regions.filter(r => r.status === 'manual').length;
       b.append(el('span', 'vbs-chapter-name', p.name), el('span', 'vbs-hint',
-        p.strokes.length ? 'có vùng chờ xóa' : p.regions.length ? (bad ? `đã sửa, ${bad} khung cần xem lại` : '✔ đã sửa') : ''));
+        p.strokes.length ? 'có vùng chờ xóa' : todo ? `còn ${todo} khung chờ dán` : p.regions.length ? (bad ? `đã sửa, ${bad} khung cần xem lại` : '✔ đã sửa') : ''));
       b.onclick = () => { if (p !== S.cur) openPage(p); };
       return b;
     }));
@@ -343,7 +398,7 @@
     const box = $('x-regions'), page = S.cur;
     if (!page || !page.regions.length) { box.replaceChildren(el('p', 'vbs-hint', 'Chưa có vùng nào được xóa trên trang này.')); return; }
     box.replaceChildren(...page.regions.slice().reverse().map(r => {
-      const row = el('div', 'vxc-region' + (r.status === 'err' ? ' err' : r.status === 'warn' ? ' warn' : ''));
+      const row = el('div', 'vxc-region' + (r === active ? ' active' : '') + (r.status === 'err' ? ' err' : r.status === 'warn' ? ' warn' : ''));
       const info = el('div', 'vxc-info'); info.append(el('b', '', r.kind === 'flat' ? 'Nền phẳng' : `Khung ${r.crop.w}×${r.crop.h}`), el('span', 'vbs-hint', r.msg));
       const act = el('div', 'vxc-act');
       const busy = !!S.abort, add = (t, fn, off) => { const b = button(t, fn); b.disabled = busy || !!off; act.append(b); };
@@ -352,7 +407,13 @@
           const go = d => async () => { r.idx += d; await recompose(r); redraw(); renderRegions(); };
           add('‹', go(-1), r.idx <= 0); act.append(el('span', 'vbs-hint', `${r.idx + 1}/${r.tries.length}`)); add('›', go(1), r.idx >= r.tries.length - 1);
         }
-        add('↻ Chạy lại', () => rerun(r));
+        if (isWeb()) {
+          add('1. Copy ảnh', () => copyPng(r, r.src, 'ảnh khung'));
+          if (opts().page) add('+ Cả trang', () => copyPage(r));
+          add('2. Copy prompt', () => copyPrompt(r));
+          add('3. Dán kết quả', () => pasteResult(r));
+          add('Chọn file', () => fileResult(r));
+        } else add(r.tries.length ? '↻ Chạy lại' : 'Chạy bằng API', () => rerun(r));
       }
       add('Xem', () => { const v = $('x-viewport'); v.scrollTo({ left: (r.crop.x + r.crop.w / 2) * S.zoom - v.clientWidth / 2, top: (r.crop.y + r.crop.h / 2) * S.zoom - v.clientHeight / 2, behavior: 'smooth' }); });
       if (r.patch) add(r.off ? 'Dùng lại' : 'Trả về gốc', () => { r.off = !r.off; redraw(); renderRegions(); });
@@ -372,6 +433,8 @@
     $('x-saveall').disabled = $('x-clear').disabled = busy || !S.pages.length;
     $('x-undo').disabled = $('x-wipe').disabled = busy || !has || !page.strokes.length;
     $('x-stop').disabled = !busy;
+    const web = isWeb();
+    $('x-model').disabled = $('x-think').disabled = web; $('x-webhelp').hidden = !web;
     document.querySelectorAll('.vxc-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === S.tool)));
     redraw(); renderRegions(); renderPages();
     if (busy) return;
@@ -381,7 +444,8 @@
       if (S.abort || page !== S.cur) return;
       const { flat, ai } = plan(page, $('x-view')), M = C.MODELS.find(m => m.id === $('x-model').value);
       const usd = ai.reduce((s, a) => s + (M.price[a.crop.size] || M.price['1K']), 0);
-      $('x-cost').textContent = `Trang này: ${ai.length} lượt gọi Gemini` + (ai.length ? ` ≈ $${usd.toFixed(2)} + phí suy luận` : '') + (flat.length ? ` · ${flat.length} chỗ tô miễn phí tại máy` : '');
+      $('x-cost').textContent = isWeb() ? `Trang này: ${ai.length} khung cần dán qua Gemini` + (flat.length ? ` · ${flat.length} chỗ tô tại máy` : '')
+        : `Trang này: ${ai.length} lượt gọi Gemini` + (ai.length ? ` ≈ $${usd.toFixed(2)} + phí suy luận` : '') + (flat.length ? ` · ${flat.length} chỗ tô miễn phí tại máy` : '');
     }, 350);
   }
 
@@ -420,6 +484,12 @@
       else if (e.key === '[' || e.key === ']') { S.size = Math.max(4, Math.min(200, S.size + (e.key === ']' ? 6 : -6))); $('x-size').value = S.size; }
     });
 
+    document.addEventListener('paste', e => {
+      const f = Array.from(e.clipboardData.files).find(x => x.type.startsWith('image/'));
+      if (!f || !isWeb() || !S.cur) return;
+      const r = S.cur.regions.includes(active) ? active : S.cur.regions.filter(x => x.status === 'manual').length === 1 ? S.cur.regions.find(x => x.status === 'manual') : null;
+      if (r) { e.preventDefault(); takeResult(r, f); } else VB.toast('Có nhiều khung: bấm "3. Dán kết quả" ở đúng khung cần dán.', 4000);
+    });
     $('x-run').onclick = () => run([S.cur]);
     $('x-runall').onclick = () => run(S.pages);
     const detectPages = pages => { if (needKey()) return; return guard(async signal => {

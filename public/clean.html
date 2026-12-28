@@ -28,6 +28,8 @@
 #x-cursor{position:absolute;border:1.5px solid #fff;outline:1px solid #000;border-radius:50%;pointer-events:none}
 .vxc-region{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--bd)}
 .vxc-region:last-child{border-bottom:0}
+.vxc-region.active{background:rgba(226,72,61,.12)}
+#x-webhelp{margin-bottom:12px}#x-webhelp a{color:var(--acc)}
 .vxc-info{flex:1 1 240px;min-width:0;display:flex;flex-direction:column}
 .vxc-region.err .vbs-hint{color:var(--bad)}.vxc-region.warn .vbs-hint{color:var(--warn)}
 .vxc-act{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -53,11 +55,13 @@
 
   <section class="vbs-card">
     <h2>2. Cách vẽ lại</h2>
-    <div class="vbs-grid3">
-      <div class="vbs-field"><label for="x-model">Model tạo ảnh (cần key đã bật thanh toán)</label><select id="x-model"></select></div>
-      <div class="vbs-field"><label for="x-think">Mức suy luận phần bị che</label><select id="x-think"><option value="high">Kỹ (chậm hơn)</option><option value="minimal">Nhanh</option></select></div>
+    <div class="vbs-grid2">
+      <div class="vbs-field"><label for="x-mode">Cách dùng Gemini</label><select id="x-mode"><option value="web">Miễn phí: copy / dán qua web Gemini</option><option value="api">Tự động: API key đã bật thanh toán</option></select></div>
+      <div class="vbs-field"><label for="x-model">Model tạo ảnh (chỉ cho chế độ API)</label><select id="x-model"></select></div>
+      <div class="vbs-field"><label for="x-think">Mức suy luận (chỉ cho chế độ API)</label><select id="x-think"><option value="high">Kỹ (chậm hơn)</option><option value="minimal">Nhanh</option></select></div>
       <div class="vbs-field"><label for="x-prompt">Kiểu prompt</label><select id="x-prompt"><option value="full">Chi tiết: quan sát → suy luận → vẽ</option><option value="short">Ngắn (thử khi AI vẽ thừa)</option></select></div>
     </div>
+    <p class="vbs-hint" id="x-webhelp">Mỗi khung: <b>1</b> copy ảnh rồi Ctrl+V vào <a href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini ↗</a> (dán thêm ảnh cả trang nếu có nút đó) → <b>2</b> copy prompt, dán và gửi → copy ảnh Gemini trả về → <b>3</b> dán kết quả. App tự căn và ghép đúng chỗ. Mỗi khung nên mở một cuộc trò chuyện mới.</p>
     <div class="vbs-field"><label for="x-note">Ghi chú thêm cho AI (không bắt buộc)</label><input type="text" id="x-note" maxlength="500" placeholder="VD: chữ đang che tóc nhân vật, nền phía sau là tone chấm chuyển sắc"></div>
     <div class="vbs-row">
       <label class="vbs-inline"><input type="checkbox" id="x-page" checked> Gửi kèm cả trang để AI hiểu bối cảnh</label>
